@@ -23,28 +23,24 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement
 
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_USER_PENDING_EMAIL
-import de.gematik.zeta.zetaguard.keycloak.commons.server.CHALLENGE_TYPE_EMAIL_OTP
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCodes
-import de.gematik.zeta.zetaguard.keycloak.commons.server.MediaTypes
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAttestationState
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAuthMethod
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientRegistrationStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPMailer
 import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPService
 import de.gematik.zeta.zetaguard.keycloak.commons.events.DETAIL_ZETA_USER
 import de.gematik.zeta.zetaguard.keycloak.commons.events.ZetaEvent
 import de.gematik.zeta.zetaguard.keycloak.commons.events.fireZetaEvent
 import de.gematik.zeta.zetaguard.keycloak.commons.events.logZetaAdminEvent
-import de.gematik.zeta.zetaguard.keycloak.commons.server.SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION
-import de.gematik.zeta.zetaguard.keycloak.commons.server.SCOPE_EMAIL_BINDING
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_USER_PENDING_EMAIL
+import de.gematik.zeta.zetaguard.keycloak.commons.server.CHALLENGE_TYPE_EMAIL_OTP
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAttestationState
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAuthMethod
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientRegistrationStatus
+import de.gematik.zeta.zetaguard.keycloak.commons.server.MediaTypes
 import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardUserData
-import java.util.Base64
-import org.keycloak.models.RealmModel
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.maps.shouldContainAll
 import io.kotest.matchers.maps.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -52,14 +48,16 @@ import io.mockk.justRun
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkObject
-import io.mockk.unmockkConstructor
 import io.mockk.mockkStatic
+import io.mockk.unmockkConstructor
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import jakarta.ws.rs.core.Response
+import java.util.Base64
 import org.keycloak.models.ClientModel
 import org.keycloak.models.KeycloakSession
+import org.keycloak.models.RealmModel
 import org.keycloak.models.UserModel
 import org.keycloak.models.cache.CachedUserModel
 
@@ -277,7 +275,7 @@ class ZetaEmailBindingResourceProviderTest : FunSpec() {
       val response = ZetaEmailBindingResourceProvider(session).verify(header, "000000", null)
 
       response.status shouldBe Response.Status.BAD_REQUEST.statusCode
-      response.entityAsMap() shouldContainExactly mapOf("status" to "invalid_code")
+      response.entityAsMap() shouldContainExactly mapOf("status" to "invalid_otp")
       clientData.registrationStatus shouldBe ClientRegistrationStatus.OTP_PENDING
     }
 
@@ -330,8 +328,10 @@ class ZetaEmailBindingResourceProviderTest : FunSpec() {
 
       response.status shouldBe Response.Status.BAD_REQUEST.statusCode
       response.mediaType.toString() shouldBe MediaTypes.PROBLEM_JSON
-      response.entityAsMap()["code"] shouldBe ProblemCodes.INVALID_CODE
-      response.entityAsMap()["status"] shouldBe Response.Status.BAD_REQUEST.statusCode
+      response.entityAsMap() shouldContainAll mapOf(
+          "code" to "invalid_otp",
+          "status" to Response.Status.BAD_REQUEST.statusCode,
+      )
       verify(exactly = 0) { anyConstructed<EmailChangeHandler>().completeChange(any(), any(), any()) }
     }
 

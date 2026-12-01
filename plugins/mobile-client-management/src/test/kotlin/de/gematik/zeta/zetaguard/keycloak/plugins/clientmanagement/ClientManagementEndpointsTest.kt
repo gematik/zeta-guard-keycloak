@@ -35,7 +35,7 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAttestationState
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAuthMethod
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientRegistrationStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.server.MediaTypes
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCodes
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCode
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SecurityEventLogger
 import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
@@ -182,7 +182,7 @@ class ClientManagementEndpointsTest :
 
       response.status shouldBe 500
       response.mediaType.toString() shouldBe MediaTypes.PROBLEM_JSON
-      response.entityMap()["code"] shouldBe ProblemCodes.INTERNAL_ERROR
+      response.entityMap()["code"] shouldBe ProblemCode.INTERNAL_ERROR.value
       verify { transactionManager.setRollbackOnly() }
     }
 
@@ -236,7 +236,7 @@ class ClientManagementEndpointsTest :
       val response = provider().deleteClient(header(), "foreign-client")
 
       response.status shouldBe 404
-      response.entityMap()["code"] shouldBe ProblemCodes.NOT_FOUND
+      response.entityMap()["code"] shouldBe ProblemCode.NOT_FOUND.value
       verify(exactly = 0) { revokeClientSessions(any(), any(), any()) }
       verify(exactly = 0) { clients.removeClient(any(), any()) }
       verify(exactly = 0) { anyConstructed<ZetaGuardDataService>().deleteClientData(any()) }
@@ -290,7 +290,7 @@ class ClientManagementEndpointsTest :
       val response = provider().deleteClient(header(), SIBLING_ID)
 
       response.status shouldBe 500
-      response.entityMap()["code"] shouldBe ProblemCodes.INTERNAL_ERROR
+      response.entityMap()["code"] shouldBe ProblemCode.INTERNAL_ERROR.value
       verify { transactionManager.setRollbackOnly() }
       verify(exactly = 0) { anyConstructed<ZetaGuardDataService>().deleteClientData(any()) }
     }

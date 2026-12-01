@@ -42,6 +42,7 @@ import org.keycloak.OAuthErrorException.INVALID_GRANT
 import org.keycloak.OAuthErrorException.INVALID_TOKEN
 import org.keycloak.OAuthErrorException.SERVER_ERROR
 import org.keycloak.OAuthErrorException.TEMPORARILY_UNAVAILABLE
+import org.keycloak.crypto.SignatureException as KeycloakSignatureException
 import org.keycloak.events.Details
 import org.keycloak.events.Errors
 import org.keycloak.events.EventBuilder
@@ -52,11 +53,12 @@ import org.keycloak.services.cors.Cors
 
 internal const val RETRY_AFTER_SECONDS = 30
 
-internal const val HSM_UNAVAILABLE_FQCN = "de.gematik.zeta.zetaguard.keycloak.plugins.hsm.tokensigning.HsmUnavailableException"
+internal const val HSM_UNAVAILABLE_FQCN = "de.gematik.zeta.zetaguard.keycloak.plugins.hsm.tokensigning.HSMUnavailableException"
 
 /**
- * Token signing failed because the HSM is unreachable (cold-start guard throws `HsmUnavailableException`, or mid-flight `SignatureException` from the
- * HSM JCE provider). Returns a generic 503 with [TEMPORARILY_UNAVAILABLE]; the detailed cause stays in server logs and the Keycloak event.
+ * Token signing failed because the HSM is unreachable (cold-start guard throws `HSMUnavailableException`, mid-flight `SignatureException` from the
+ * HSM JCE provider, or Keycloak's `SignatureException` when signing with the HSM placeholder key). Returns a generic 503 with
+ * [TEMPORARILY_UNAVAILABLE]; the detailed cause stays in server logs and the Keycloak event.
  */
 internal fun tokenSigningUnavailable(throwable: Throwable): KeycloakError =
     KeycloakError(TEMPORARILY_UNAVAILABLE, "Token signing temporarily unavailable", SERVICE_UNAVAILABLE).also {
@@ -65,7 +67,9 @@ internal fun tokenSigningUnavailable(throwable: Throwable): KeycloakError =
 
 /** True if the cause chain (≤10 deep) contains a token-signing failure originating from the HSM path. */
 internal fun hasSigningFailureCause(t: Throwable): Boolean =
-    generateSequence(t as Throwable?) { it.cause }.take(10).any { it is SignatureException || it.javaClass.name == HSM_UNAVAILABLE_FQCN }
+    generateSequence(t as Throwable?) { it.cause }.take(10).any {
+      it is SignatureException || it is KeycloakSignatureException || it.javaClass.name == HSM_UNAVAILABLE_FQCN
+    }
 
 internal fun invalidToken(reason: String) =
     KeycloakError(INVALID_TOKEN, reason, FORBIDDEN)

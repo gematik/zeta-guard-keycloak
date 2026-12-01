@@ -21,14 +21,18 @@
  * For additional notes and disclaimer from gematik and in case of changes by gematik find details in the "Readme" file.
  * #L%
  */
+@file:Suppress("CanBeVal")
+
 package de.gematik.zeta.zetaguard.keycloak.it
 
 import de.gematik.zeta.zetaguard.keycloak.commons.CLIENT_A_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.JsonUtil.toJsonNode
 import de.gematik.zeta.zetaguard.keycloak.commons.USER1
 import de.gematik.zeta.zetaguard.keycloak.commons.USER1_PASSWORD
+import io.kotest.assertions.arrow.core.shouldBeLeft
 import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.ints.shouldBeAtLeast
 import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -54,9 +58,10 @@ import org.testcontainers.DockerClientFactory
  * fail-closed behaviour, then restart it so later ITs see a healthy stack.
  *
  * Scope: this covers the **warm-cache** fail-closed path — Keycloak already has an HSM KeyWrapper, so signing fails at the gRPC layer with a 5xx, and
- * no software key materialises. The **cold-start** path through [de.gematik.zeta.zetaguard.keycloak.plugins.hsm.tokensigning.HsmTokenSigningKeyProviderFactory.createFallbackKeys] (HSM unreachable at boot,
- * component present, no cached KeyWrapper) is covered by unit tests only — exercising it in-stack would need a Keycloak restart with hsm-sim already
- * down, which this IT framework can't do cleanly.
+ * no software key materialises. The **cold-start** path (HSM unreachable at boot, no cached key store), where
+ * [de.gematik.zeta.zetaguard.keycloak.plugins.hsm.tokensigning.HsmTokenSigningKeyProviderFactory.create] returns a placeholder key so a remaining
+ * software key can't take over, is covered by unit tests only — exercising it in-stack would need a Keycloak restart with hsm-sim already down,
+ * which this IT framework can't do cleanly.
  */
 class HsmUnreachableIT : ZetaGuardFunSpecIT() {
   init {
@@ -85,10 +90,15 @@ class HsmUnreachableIT : ZetaGuardFunSpecIT() {
     test("token endpoint returns 5xx when HSM is unreachable (no software-signed JWT)") {
       val (status, body) = postTokenRequest()
 
-      status shouldNotBe HttpStatus.SC_OK
       // Keycloak surfaces signing failures as 5xx
-      (status >= 500) shouldBe true
+      status shouldBeAtLeast HttpStatus.SC_INTERNAL_SERVER_ERROR
       body.shouldNotBeEmpty()
+    }
+
+    test("entity statement returns 5xx when HSM is unreachable (not signed with a software key)") {
+      val error = keycloakWebClient.fetchEntityStatement().shouldBeLeft()
+
+      error.statusCode shouldBeAtLeast HttpStatus.SC_INTERNAL_SERVER_ERROR
     }
 
     test("JWKS does not gain a software-generated signing key while HSM is down") {

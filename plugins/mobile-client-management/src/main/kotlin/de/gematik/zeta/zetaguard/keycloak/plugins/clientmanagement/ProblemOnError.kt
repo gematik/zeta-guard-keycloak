@@ -23,7 +23,7 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement
 
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCodes
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCode
 import de.gematik.zeta.zetaguard.keycloak.commons.server.problem
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
@@ -52,5 +52,10 @@ internal fun KeycloakSession.unexpectedErrorProblem(e: Exception): Response {
   transactionManager.setRollbackOnly()
   logger.error("Unexpected error, rolling back the transaction", e)
 
-  return problem(Response.Status.INTERNAL_SERVER_ERROR, ProblemCodes.INTERNAL_ERROR, "Internal error", "For more on this error consult the server log.")
+  return problem(
+      status = Response.Status.INTERNAL_SERVER_ERROR,
+      code = ProblemCode.INTERNAL_ERROR,
+      title = "Internal error",
+      detail = "For more on this error consult the server log."
+  )
 }

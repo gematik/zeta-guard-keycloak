@@ -111,7 +111,7 @@ object OcspUtil {
             CertStatus.Good -> it.right()
           }
         }
-      }.onLeft { logger.error("OCSP revocation check failed for ${certificate.subjectX500Principal}") }
+      }.onLeft { logger.error("OCSP revocation check failed: $it, issuer=${certificate.issuerX500Principal}") }
 
   private fun getStatus(
       certificate: X509Certificate,
@@ -121,7 +121,7 @@ object OcspUtil {
       httpClient: CloseableHttpClient,
       config: OcspConfig,
   ): Either<String, CertStatus> = either {
-    logger.debug("Check revocation of ${certificate.subjectX500Principal}")
+    logger.debug("Check revocation, issuer=${certificate.issuerX500Principal}")
 
     val issuer = issuers.findIssuerCertificate(certificate)
     ensure(issuer != null) { "could not determine issuer certificate" }
@@ -137,7 +137,7 @@ object OcspUtil {
     val cached = cache.getIfPresent(certId)
 
     if (cached != null && !isOutdated(cached.from, cached.until, checkDate)) {
-      logger.debug("OCSP response in cache for ${certificate.subjectX500Principal}")
+      logger.debug("OCSP response in cache, issuer=${certificate.issuerX500Principal}")
 
       return cached.status.right()
     }
@@ -164,7 +164,7 @@ object OcspUtil {
       certificate
           .extractExtension<AuthorityInformationAccess>(Extension.authorityInfoAccess)
           ?.accessDescriptions
-          ?.first { access ->
+          ?.firstOrNull { access ->
             access.accessMethod == AccessDescription.id_ad_ocsp && access.accessLocation.tagNo == GeneralName.uniformResourceIdentifier
           }
           ?.accessLocation

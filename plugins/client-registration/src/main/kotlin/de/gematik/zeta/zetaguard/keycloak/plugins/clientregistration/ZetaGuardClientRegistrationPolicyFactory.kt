@@ -27,14 +27,13 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.CLIENT_REGISTRATION_POL
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ENV_CLIENT_REGISTRATION_SCHEDULER_INTERVAL
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ENV_CLIENT_REGISTRATION_STARTUP_DELAY
 import de.gematik.zeta.zetaguard.keycloak.commons.server.IntegrityProviderService
-import de.gematik.zeta.zetaguard.keycloak.commons.server.NONCE_PROVIDER_ID
+import de.gematik.zeta.zetaguard.keycloak.commons.server.opentelemetry.SecurityTelemetry
 import de.gematik.zeta.zetaguard.keycloak.commons.server.safeGetenv
 import de.gematik.zeta.zetaguard.keycloak.commons.server.toDateTimePeriod
 import de.gematik.zeta.zetaguard.keycloak.commons.server.toDuration
 import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
-import de.gematik.zeta.zetaguard.keycloak.plugins.trust.TrustMaterialProvider
-import de.gematik.zeta.zetaguard.keycloak.plugins.nonce.NonceProviderFactory
 import de.gematik.zeta.zetaguard.keycloak.plugins.nonce.lookupNonceProviderFactory
+import de.gematik.zeta.zetaguard.keycloak.plugins.trust.TrustMaterialProvider
 import io.quarkus.arc.Arc
 import java.time.Duration
 import java.time.LocalDateTime
@@ -43,10 +42,10 @@ import org.keycloak.Config
 import org.keycloak.component.ComponentModel
 import org.keycloak.models.KeycloakSession
 import org.keycloak.models.KeycloakSessionFactory
-import org.keycloak.models.utils.KeycloakModelUtils.runJobInTransaction
 import org.keycloak.provider.ProviderConfigProperty
 import org.keycloak.services.clientregistration.policy.ClientRegistrationPolicyFactory
-import org.keycloak.services.resource.RealmResourceProvider
+import org.keycloak.services.scheduled.ClusterAwareScheduledTaskRunner
+import org.keycloak.timer.ScheduledTask
 import org.keycloak.timer.TimerProvider
 import org.keycloak.timer.TimerProviderFactory
 
@@ -83,6 +82,7 @@ class ZetaGuardClientRegistrationPolicyFactory : ClientRegistrationPolicyFactory
 
   override fun postInit(factory: KeycloakSessionFactory) {
     integrityProviderService = Arc.container().instance(IntegrityProviderService::class.java).get()
+    SecurityTelemetry.initialize()
 
     startClientExpirationJob(factory)
   }
@@ -90,30 +90,16 @@ class ZetaGuardClientRegistrationPolicyFactory : ClientRegistrationPolicyFactory
   private fun startClientExpirationJob(factory: KeycloakSessionFactory) {
     val timerProviderFactory = factory.getProviderFactory(TimerProvider::class.java) as TimerProviderFactory
     val delayUntil = LocalDateTime.now().plus(Duration.parse(CLIENT_REGISTRATION_STARTUP_DELAY))
+    val intervalMillis = clientExpirationJobInterval.toDuration().toMillis()
 
     logger.info("⏳ Checking for expired clients and users every $clientExpirationJobInterval")
 
     timerProviderFactory
         .create(factory.create())
         .schedule(
-            {
-              if (LocalDateTime.now().isAfter(delayUntil)) {
-                // runJobInTransaction rolls back on an exception, but it must not escape the task: that kills Keycloak's timer thread, and
-                // with it every scheduled task of the node
-                try {
-                  runJobInTransaction(factory) {
-                    val (expiredClients, expiredUsers) = ZetaGuardExpirationService(it).runExpiration()
-
-                    if (expiredClients > 0 || expiredUsers > 0) {
-                      logger.info("🗑️ Expired $expiredClients outdated clients and $expiredUsers outdated users")
-                    }
-                  }
-                } catch (e: Exception) {
-                  logger.errorf(e, "⚠️ Client expiration failed, retrying in »%s«", clientExpirationJobInterval)
-                }
-              }
-            },
-            clientExpirationJobInterval.toDuration().toMillis(),
+            // Prevents concurrent executions on the nodes of a cluster
+            ClusterAwareScheduledTaskRunner(factory, ClientExpirationTask(delayUntil), intervalMillis),
+            intervalMillis,
             CLIENT_REGISTRATION_POLICY_PROVIDER_ID,
         )
   }
@@ -134,5 +120,22 @@ class ZetaGuardClientRegistrationPolicyFactory : ClientRegistrationPolicyFactory
 
   companion object {
     internal val logger: Logger = Logger.getLogger(ZetaGuardClientRegistrationPolicyFactory::class.java)
+  }
+}
+
+/**
+ * Remove expired clients and users, once the startup delay has passed.
+ *
+ * Must be a named class: [ClusterAwareScheduledTaskRunner] uses the simple class name as the cluster-wide lock key.
+ */
+internal class ClientExpirationTask(private val delayUntil: LocalDateTime) : ScheduledTask {
+  override fun run(session: KeycloakSession) {
+    if (LocalDateTime.now().isAfter(delayUntil)) {
+      val (expiredClients, expiredUsers) = ZetaGuardExpirationService(session).runExpiration()
+
+      if (expiredClients > 0 || expiredUsers > 0) {
+        ZetaGuardClientRegistrationPolicyFactory.logger.info("🗑️ Expired $expiredClients outdated clients and $expiredUsers outdated users")
+      }
+    }
   }
 }

@@ -26,7 +26,6 @@ package de.gematik.zeta.zetaguard.keycloak.plugins.emailbinding
 import de.gematik.zeta.zetaguard.keycloak.commons.JsonUtil.toObject
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.OpaSessionContext
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_STATEMENT_RAW
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_LAST_CLIENT_IP
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_ACR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_AMR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_KVNR
@@ -263,7 +262,6 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
             originalScopeNote = "openid profile $SCOPE_EMAIL_BINDING $SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION",
             audienceNote = "https://fachdienst.example",
             opaOutcome = OpaGateEnforcer.Outcome.Deny(KeycloakError("access_denied", "policy_denied", Response.Status.FORBIDDEN)),
-            expectLastIpUpdate = false,
             expectIssuancePermit = false,
         )
       }
@@ -275,7 +273,6 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
       exchange(
           token = accessToken(issuedFor = "mobile-client", scope = SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION),
           clientData = mobileClientData(ClientRegistrationStatus.CONFIRMED),
-          originalScopeNote = "openid profile",
           audienceNote = "https://fachdienst.example",
           exchangeResponse = ok,
           onRestrictedScopes = {},
@@ -294,7 +291,6 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
       exchange(
           token = accessToken(issuedFor = "mobile-client", scope = SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION),
           clientData = mobileClientData(ClientRegistrationStatus.CONFIRMED),
-          originalScopeNote = "openid profile",
           audienceNote = "https://fachdienst.example",
           exchangeResponse = Response.ok(mapOf("token_type" to "Bearer")).build(),
           onRestrictedScopes = {},
@@ -307,11 +303,9 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
       exchange(
           token = accessToken(issuedFor = "mobile-client", scope = SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION),
           clientData = mobileClientData(ClientRegistrationStatus.CONFIRMED),
-          originalScopeNote = "openid profile",
           audienceNote = "https://fachdienst.example",
           exchangeResponse = ok,
           onRestrictedScopes = {},
-          expectLastIpUpdate = true,
       )
     }
 
@@ -319,12 +313,10 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
       exchange(
           token = accessToken(issuedFor = "mobile-client", scope = SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION),
           clientData = mobileClientData(ClientRegistrationStatus.CONFIRMED),
-          originalScopeNote = "openid profile",
           audienceNote = "https://fachdienst.example",
           exchangeResponse = Response.serverError().build(),
           onRestrictedScopes = {},
           expectSuccess = false,
-          expectLastIpUpdate = false,
       )
     }
   }
@@ -369,7 +361,6 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
       opaInputSlot: CapturingSlot<OpaGateInput>? = null,
       ttlNoteSlot: CapturingSlot<String>? = null,
       expectSuccess: Boolean = true,
-      expectLastIpUpdate: Boolean? = null,
       expectIssuancePermit: Boolean? = null,
       proofThumbprint: String? = CLIENT_KEY_THUMBPRINT,
   ): ZetaGuardEmailBindingTokenExchangeProvider? {
@@ -383,8 +374,7 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
     every { client.clientId } returns "mobile-client"
     every { client.id } returns "mobile-client-uuid"
     every { client.getAttribute(ATTRIBUTE_CLIENT_STATEMENT_RAW) } returns MOCK_MOBILE_CLIENT_STATEMENT
-    every { client.attributes } returns
-        mapOf(ATTRIBUTE_CLIENT_STATEMENT_RAW to MOCK_MOBILE_CLIENT_STATEMENT, ATTRIBUTE_LAST_CLIENT_IP to "10.0.0.2")
+    every { client.attributes } returns mapOf(ATTRIBUTE_CLIENT_STATEMENT_RAW to MOCK_MOBILE_CLIENT_STATEMENT)
     every { anyConstructed<ZetaGuardDataService>().findClientData("mobile-client") } returns clientData
 
     val wrapper = mockk<OIDCAdvancedConfigWrapper>()
@@ -431,7 +421,8 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
 
     every {
       AuthenticationManager.verifyIdentityToken(
-          any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+          any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()
+      )
     } returns authResult
 
     if (opaInputSlot != null) {
@@ -478,11 +469,7 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
           thrown = e
           null
         }
-    when (expectLastIpUpdate) {
-      true -> verify { client.setAttribute(ATTRIBUTE_LAST_CLIENT_IP, "10.0.0.1") }
-      false -> verify(exactly = 0) { client.setAttribute(ATTRIBUTE_LAST_CLIENT_IP, any()) }
-      null -> {}
-    }
+
     when (expectIssuancePermit) {
       true -> verify { session.permitMobileIssuance(client) }
       false -> verify(exactly = 0) { session.permitMobileIssuance(any()) }

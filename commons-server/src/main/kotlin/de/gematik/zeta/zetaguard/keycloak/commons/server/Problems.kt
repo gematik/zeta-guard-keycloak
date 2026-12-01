@@ -30,35 +30,39 @@ import jakarta.ws.rs.core.Response
  *
  * Taken from the `Error` schema of [zeta-guard-client-management]. [INVALID_REQUEST] is not part of that enum (which has no
  * generic validation code yet) — flagged for feedback to the spec.
+ *
+ * @see [https://github.com/gematik/zeta/blob/v2.0.0/src/openapi/zeta-guard-client-management.yaml#L1044]
  */
-object ProblemCodes {
-  const val INVALID_REQUEST = "invalidRequest"
-  const val INVALID_BINDING = "invalidBinding"
-  const val INVALID_SIGNATURE = "invalidSignature"
-  const val WRONG_AUDIENCE = "wrongAudience"
-  const val STALE_REQUEST = "staleRequest"
-  const val POP_REQUIRED = "popRequired"
-  const val FACTOR_REQUIRED = "factorRequired"
-  const val UNAUTHORIZED = "unauthorized"
-  const val NOT_FOUND = "notFound"
-  const val INTERNAL_ERROR = "internal"
+enum class ProblemCode(val value: String) {
+  INVALID_REQUEST("invalidRequest"),
+  INVALID_BINDING("invalidBinding"),
+  INVALID_SIGNATURE("invalidSignature"),
+  WRONG_AUDIENCE("wrongAudience"),
+  STALE_REQUEST("staleRequest"),
+  POP_REQUIRED("popRequired"),
+  FACTOR_REQUIRED("factorRequired"),
+  UNAUTHORIZED("unauthorized"),
+  NOT_FOUND("notFound"),
+  INTERNAL_ERROR("internal"),
   // OTP challenge of the e-mail change (identity/email/verify|resend)
-  const val INVALID_CODE = "invalidCode"
-  const val NO_PENDING_CHALLENGE = "noPendingChallenge"
-  const val UNSUPPORTED_VERIFY_TYPE = "unsupportedVerifyType"
+  INVALID_OTP("invalid_otp"),
+  NO_PENDING_CHALLENGE("noPendingChallenge"),
+  UNSUPPORTED_VERIFY_TYPE("unsupportedVerifyType"),
 }
 
 /**
  * Builds an RFC 9457 `application/problem+json` response. The `type` member is omitted and thus defaults to `about:blank`;
  * [code] carries the machine-readable reason per the Error schema of [zeta-guard-client-management].
+ *
+ * @see [https://github.com/gematik/zeta/blob/v2.0.0/src/openapi/zeta-guard-client-management.yaml#L1037]
  */
-fun problem(status: Response.Status, code: String, title: String, detail: String? = null): Response =
+fun problem(status: Response.Status, code: ProblemCode, title: String, detail: String? = null): Response =
     Response.status(status)
         .type(MediaTypes.PROBLEM_JSON)
         .entity(
             buildMap {
               put("status", status.statusCode)
-              put("code", code)
+              put("code", code.value)
               put("title", title)
               detail?.let { put("detail", it) }
             }

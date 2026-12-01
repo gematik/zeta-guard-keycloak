@@ -58,8 +58,8 @@ fun blockSession(session: KeycloakSession, sid: String): Boolean {
   val block = Block(`when` = now, until = now + BLOCK_TTL_SECONDS, what = sid)
 
   return Either.catch { BlockStore.of(session).put(block) }
-      .onLeft { log.warnf(it, "could not record block for session »%s«", sid) }
-      .onRight { log.debugf("recorded block for session »%s« until »%d«", sid, block.until) }
+      .onLeft { log.warnf(it, "could not record block for a session") }
+      .onRight { log.debugf("recorded block for a session until »%d«", block.until) }
       .isRight()
 }
 
@@ -122,7 +122,7 @@ fun revokeClientSessions(session: KeycloakSession, realm: RealmModel, client: Cl
           }
 
           override fun rollbackImpl() {
-            log.debugf("not blocking sessions »%s«, the transaction ending them was rolled back", sids)
+            log.debugf("not blocking »%d« sessions, the transaction ending them was rolled back", sids.size)
           }
         }
     )

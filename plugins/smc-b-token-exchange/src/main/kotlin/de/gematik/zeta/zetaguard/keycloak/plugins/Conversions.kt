@@ -30,7 +30,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.JsonUtil.toObject
 import de.gematik.zeta.zetaguard.keycloak.commons.KeycloakUriBuilder
 import de.gematik.zeta.zetaguard.keycloak.commons.expirationDate
 import de.gematik.zeta.zetaguard.keycloak.commons.issuedAt
-import de.gematik.zeta.zetaguard.keycloak.commons.server.CapecAttackMechanics.AUTHENTICATION_BYPASS
 import de.gematik.zeta.zetaguard.keycloak.commons.server.KeycloakError
 import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
 import de.gematik.zeta.zetaguard.keycloak.commons.server.logger
@@ -103,7 +102,7 @@ internal val REQUIRES_EXP: TokenVerifier.Predicate<JsonWebToken> =
 internal fun createTokenVerifier(context: ZetaGuardTokenExchangeContext): Either<KeycloakError, TokenVerifier<IDToken>> = either {
   val session = context.context.session
   val expectedAudiences = KeycloakUriBuilder(session.context.uri).tokenUrl(session.context.realm.name).toString()
-  val actualAudiences = context.subjectToken.toAccessToken().audience.toList()
+  val actualAudiences = context.subjectToken.toAccessToken().audience?.toList() ?: emptyList()
 
   logger.debug("Audience check: Expecting »$expectedAudiences«, subject token contains: $actualAudiences")
 

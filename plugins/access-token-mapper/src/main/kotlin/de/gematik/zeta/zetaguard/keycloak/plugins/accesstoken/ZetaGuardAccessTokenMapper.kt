@@ -175,7 +175,7 @@ class ZetaGuardAccessTokenMapper :
     // Every grant that reaches a SekIDP user session lands here, the PDP gate only runs in some of them.
     // Hence issue KVNR claims only within a request that passed the gate for this very client.
     if (!session.isMobileIssuancePermitted(client)) {
-      error("Mobile token issuance not permitted for client »${client.clientId}«")
+      error("Mobile token issuance not permitted for the client")
     }
 
     val kvnr = userSession.getNote(ATTRIBUTE_MOBILEUSER_KVNR) ?: error("Mobile user KVNR not found")
@@ -212,7 +212,7 @@ class ZetaGuardAccessTokenMapper :
     val raw = getAttribute(ATTRIBUTE_CLIENT_STATEMENT_RAW) ?: return null
 
     return Either.catch { raw.toObject<ClientStatementData>() }
-        .onLeft { logger.warnf(it, "Failed to read client statement of client »%s«", clientId) }
+        .onLeft { logger.warnf(it, "Failed to read client statement") }
         .getOrNull()
   }
 }

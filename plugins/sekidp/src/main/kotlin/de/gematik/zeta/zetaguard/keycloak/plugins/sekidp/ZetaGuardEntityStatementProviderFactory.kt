@@ -23,6 +23,7 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.sekidp
 
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ENTITIY_STATEMENT_PROVIDER_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.server.OPENID_FEDERATION_ALIAS
 import de.gematik.zeta.zetaguard.keycloak.commons.server.OidcFlowSettings
 import org.jboss.logging.Logger
@@ -87,7 +88,7 @@ class ZetaGuardEntityStatementProviderFactory : WellKnownProviderFactory {
     // No-op
   }
 
-  override fun getId() = "zeta-guard-entity-statement"
+  override fun getId() = ENTITIY_STATEMENT_PROVIDER_ID
 
   override fun getAlias() = OPENID_FEDERATION_ALIAS
 }

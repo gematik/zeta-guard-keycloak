@@ -4,7 +4,7 @@
 
     <groupId>de.gematik.zeta.zeta-guard</groupId>
     <artifactId>keycloak-zeta</artifactId>
-    <version>2.0.2</version>
+    <version>2.0.4</version>
     <packaging>pom</packaging>
 
     <name>𝝵-Guard :: Create ZETA-Guard Keycloak</name>
@@ -55,7 +55,7 @@
         <spotless.version>3.0.0</spotless.version>
 
         <java-hsm-proxy-provider.version>1.0.3</java-hsm-proxy-provider.version>
-        <spree-integrity-provider.version>2.0.10</spree-integrity-provider.version>
+        <spree-integrity-provider.version>2.0.11</spree-integrity-provider.version>
     </properties>
 
     <dependencyManagement>

@@ -28,7 +28,6 @@ package de.gematik.zeta.zetaguard.keycloak.commons.server
 import arrow.core.Either
 import arrow.core.raise.either
 import arrow.core.raise.ensure
-import arrow.core.raise.ensureNotNull
 import de.gematik.zeta.zetaguard.keycloak.pkcs12.KeystoreService
 import java.io.StringReader
 import java.io.StringWriter
@@ -207,9 +206,8 @@ fun ByteArray.toPrivateKey(): PrivateKey {
  */
 fun validateCertificateChain(keystoreService: KeystoreService, certificateChain: List<X509Certificate>): Either<String, PKIXCertPathValidatorResult> =
     either {
-      val certificate = certificateChain.first { keystoreService.findIssuerCertificate(it) != null }
-
-      ensureNotNull(certificate) { "No issuer certificate found in trust store" }
+      val certificate = certificateChain.firstOrNull { keystoreService.findIssuerCertificate(it) != null }
+        ?: raise("No issuer certificate found in trust store")
 
       val certificateIndex = certificateChain.indexOf(certificate)
       val chain = certificateChain.subList(0, certificateIndex + 1)

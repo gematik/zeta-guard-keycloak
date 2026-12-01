@@ -61,7 +61,7 @@ open class KeystoreService(name: String, stream: InputStream, password: String) 
 
   fun hasCertificate(name: String) = aliases().contains(name.uppercase())
 
-  fun hasCertificate(certificate: X509Certificate) = aliasBySubject[certificate.subjectX500Principal] != null
+  fun hasCertificate(certificate: X509Certificate) = certificatesBySubject[certificate.subjectX500Principal] == certificate
 
   fun getPrivateKey(name: String, password: String): PrivateKey {
     val key = keystore.getKey(name.uppercase(), password.toCharArray()) ?: keystore.getCertificate(name)

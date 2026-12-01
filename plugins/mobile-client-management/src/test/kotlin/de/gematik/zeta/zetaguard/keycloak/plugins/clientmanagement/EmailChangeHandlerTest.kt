@@ -39,7 +39,7 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAttestationState
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAuthMethod
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientRegistrationStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.server.MediaTypes
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCodes
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCode
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SecurityEventLogger
 import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
@@ -159,14 +159,14 @@ class EmailChangeHandlerTest :
 
       response.status shouldBe 400
       response.mediaType.toString() shouldBe MediaTypes.PROBLEM_JSON
-      response.entityMap()["code"] shouldBe ProblemCodes.INVALID_REQUEST
+      response.entityMap()["code"] shouldBe ProblemCode.INVALID_REQUEST.value
     }
 
     "an invalid email address yields 400 invalidRequest" {
       val response = handler().handle(callerData, body(newEmail = "not-an-email"))
 
       response.status shouldBe 400
-      response.entityMap()["code"] shouldBe ProblemCodes.INVALID_REQUEST
+      response.entityMap()["code"] shouldBe ProblemCode.INVALID_REQUEST.value
     }
 
     "the new address is remembered as pending and the code goes to the new address, the stored address is untouched" {

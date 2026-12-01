@@ -23,10 +23,10 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.hsm.tokensigning
 
-// Test-only fixture mirroring the production class of the same FQCN that lives in the hsm-token-signing module.
-// The smc-b-token-exchange module deliberately does NOT depend on hsm-token-signing — production code matches HSM-unavailable causes by
-// literal FQCN string (see HSM_UNAVAILABLE_FQCN in Errors.kt). This fixture exists only on the test classpath of this module.
-//
-// If a future change adds a Maven dep on hsm-token-signing here, the build will fail with a duplicate class — that is the desired outcome:
-// at that point use the real class instead of this fixture (and delete this file).
-class HsmUnavailableException(message: String) : RuntimeException(message)
+/**
+ * Signals that HSM-backed token signing is required but no active HSM key is usable for the requested algorithm.
+ *
+ * Allowed to propagate out of [HSMTokenSigningKeyProviderFactory.createFallbackKeys] so Keycloak returns a 5xx to the client instead of inventing a
+ * software signing key. The gematik/BSI contract for this deployment forbids any software fallback for the realm signing key.
+ */
+class HSMUnavailableException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)

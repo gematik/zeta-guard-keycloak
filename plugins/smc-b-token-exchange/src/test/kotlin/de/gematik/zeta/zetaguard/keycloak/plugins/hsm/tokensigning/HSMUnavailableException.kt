@@ -21,12 +21,12 @@
  * For additional notes and disclaimer from gematik and in case of changes by gematik find details in the "Readme" file.
  * #L%
  */
-package de.gematik.zeta.zetaguard.keycloak.commons.server
+package de.gematik.zeta.zetaguard.keycloak.plugins.hsm.tokensigning
 
-/**
- * [de.gematik.zeta.zetaguard.keycloak.commons.server.opentelemetry.UserAttributes.ROLES],
- * but for jboss-logging instead of the OpenTelemetry API
- * Value type: String (deviating from the semantic conventions' `string[]`)
- * @see [https://opentelemetry.io/docs/specs/semconv/registry/attributes/user/#user-roles]
- */
-const val USER_ROLES = "user.roles"
+// Test-only fixture mirroring the production class of the same FQCN that lives in the hsm-token-signing module.
+// The smc-b-token-exchange module deliberately does NOT depend on hsm-token-signing — production code matches HSM-unavailable causes by
+// literal FQCN string (see HSM_UNAVAILABLE_FQCN in Errors.kt). This fixture exists only on the test classpath of this module.
+//
+// If a future change adds a Maven dep on hsm-token-signing here, the build will fail with a duplicate class — that is the desired outcome:
+// at that point use the real class instead of this fixture (and delete this file).
+class HSMUnavailableException(message: String) : RuntimeException(message)

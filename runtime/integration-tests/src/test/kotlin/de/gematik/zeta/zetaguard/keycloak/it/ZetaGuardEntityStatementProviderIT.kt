@@ -29,8 +29,10 @@ import de.gematik.zeta.zetaguard.keycloak.commons.ClientAssertionTokenGenerator
 import de.gematik.zeta.zetaguard.keycloak.commons.ClientRegistrationRequestFactory
 import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.AttestationType
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAuthMethod
+import de.gematik.zeta.zetaguard.keycloak.commons.server.HSM_PROVIDER_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.server.MediaTypes
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_VALID_GRANT_TYPES
+import de.gematik.zeta.zetaguard.keycloak.commons.server.TYPE_ENTITY_STATEMENT
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ZETA_REALM
 import de.gematik.zeta.zetaguard.keycloak.commons.server.createVerifierContext
 import de.gematik.zeta.zetaguard.keycloak.commons.server.toPublicKey
@@ -47,8 +49,11 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import java.nio.charset.StandardCharsets.UTF_8
 import org.apache.http.HttpHeaders.CONTENT_TYPE
+import org.keycloak.crypto.Algorithm
+import org.keycloak.crypto.KeyUse
 import org.keycloak.jose.jwk.JWK
 import org.keycloak.jose.jws.JWSInput
+import org.keycloak.keys.KeyProvider
 import org.keycloak.protocol.oidc.utils.OIDCResponseType
 import org.keycloak.util.JsonSerialization
 
@@ -57,11 +62,17 @@ import org.keycloak.util.JsonSerialization
  * `redirect_uris` content (A_25656).
  */
 class ZetaGuardEntityStatementProviderIT : ZetaGuardFunSpecIT() {
-  init {
-    test("A_23034-02: the entity statement is a JWS with typ=entity-statement+jwt, ES256 and a kid") {
-      val header = entityStatement().header
+  private lateinit var statement: JWSInput
 
-      header.type shouldBe "entity-statement+jwt"
+  init {
+    beforeSpec {
+      statement = entityStatement()
+    }
+
+    test("A_23034-02: the entity statement is a JWS with typ=entity-statement+jwt, ES256 and a kid") {
+      val header = statement.header
+
+      header.type shouldBe TYPE_ENTITY_STATEMENT
       header.rawAlgorithm shouldBe "ES256"
       header.keyId.shouldNotBeNull()
     }
@@ -72,13 +83,20 @@ class ZetaGuardEntityStatementProviderIT : ZetaGuardFunSpecIT() {
           val response = keycloakWebClient.fetchEntityStatement(accept).shouldBeRight()
 
           response.responseHeaders shouldContain (CONTENT_TYPE to MediaTypes.ENTITY_STATEMENT_JWT)
-          JWSInput(response.responseObject).header.type shouldBe "entity-statement+jwt"
+          JWSInput(response.responseObject).header.type shouldBe TYPE_ENTITY_STATEMENT
         }
       }
     }
 
+    test("A_23034-02: the entity statement is signed with the HSM key, not a software key") {
+      val hsmKids = hsmSigningKids()
+      val hsmKeyId = statement.header.keyId
+
+      hsmKids shouldBe setOf(hsmKeyId)
+      statement.body().federationKeys().map { it.keyId } shouldBe listOf(hsmKeyId)
+    }
+
     test("A_23034-02: the signature verifies against the embedded jwks") {
-      val statement = entityStatement()
       val signingKey = statement.body().federationKeys().single { it.keyId == statement.header.keyId }
 
       val verified =
@@ -91,7 +109,7 @@ class ZetaGuardEntityStatementProviderIT : ZetaGuardFunSpecIT() {
     }
 
     test("A_23034-02: iss equals sub equals the realm URL and the statement has a validity window") {
-      val body = entityStatement().body()
+      val body = statement.body()
 
       body.path("iss").asText() shouldBe "$kcHostname/realms/$ZETA_REALM"
       body.path("sub").asText() shouldBe "$kcHostname/realms/$ZETA_REALM"
@@ -99,14 +117,14 @@ class ZetaGuardEntityStatementProviderIT : ZetaGuardFunSpecIT() {
     }
 
     test("A_23034-02: the federation jwks holds only sig keys and the RP metadata provides an enc key") {
-      val body = entityStatement().body()
+      val body = statement.body()
 
       body.federationKeys().map { it.publicKeyUse }.distinct() shouldBe listOf("sig")
       body.relyingPartyKeys().map { it.publicKeyUse } shouldContain "enc"
     }
 
     test("A_23034-02: the RP metadata carries the required protocol values") {
-      val body = entityStatement().body()
+      val body = statement.body()
       val relyingParty = body.relyingParty()
 
       relyingParty.path("response_types").texts() shouldBe listOf("code")
@@ -122,16 +140,16 @@ class ZetaGuardEntityStatementProviderIT : ZetaGuardFunSpecIT() {
     }
 
     test("A_27598: the RP metadata carries ti_features_supported with id_token_version_supported") {
-      val relyingParty = entityStatement().body().relyingParty()
-
+      val relyingParty = statement.body().relyingParty()
       val tiFeatures = relyingParty.path("ti_features_supported")
+
       tiFeatures.isMissingNode shouldBe false
       val versions = tiFeatures.path("id_token_version_supported").texts()
       versions shouldContain "1.0.0"
     }
 
     test("A_27598: the RP metadata carries client_name, organization_name, contacts, keywords and default_acr_values") {
-      val relyingParty = entityStatement().body().relyingParty()
+      val relyingParty = statement.body().relyingParty()
 
       relyingParty.path("client_name").asText() shouldBe "zeta-guard"
       relyingParty.path("organization_name").asText() shouldBe "zeta-guard"
@@ -146,7 +164,7 @@ class ZetaGuardEntityStatementProviderIT : ZetaGuardFunSpecIT() {
     }
 
     test("gemSpec_IDP_Sek Tab. 28: the metadata carries federation_entity with name and organization_name") {
-      val federationEntity = entityStatement().body().path("metadata").path("federation_entity")
+      val federationEntity = statement.body().path("metadata").path("federation_entity")
 
       federationEntity.path("name").asText() shouldBe "zeta-guard"
       federationEntity.path("organization_name").asText() shouldBe "zeta-guard"
@@ -168,6 +186,20 @@ class ZetaGuardEntityStatementProviderIT : ZetaGuardFunSpecIT() {
 
       redirectUris shouldContainExactlyInAnyOrder sekIdpRedirectUris
     }
+  }
+
+  // Kids of the realm's ES256 signing keys provided by the HSM key provider component (KeyWrapper.providerId is the component id).
+  private fun hsmSigningKids(): Set<String> = keycloakWebClient.withKeycloak(clientId = ADMIN_CLIENT) {
+    val realm = realm(ZETA_REALM)
+    val hsmComponentIds = realm.components().query(realm.toRepresentation().id, KeyProvider::class.java.name)
+        .filter { it.providerId == HSM_PROVIDER_ID }
+        .map { it.id }
+        .toSet()
+
+    realm.keys().keyMetadata.keys
+        .filter { it.providerId in hsmComponentIds && it.algorithm == Algorithm.ES256 && it.use == KeyUse.SIG }
+        .map { it.kid }
+        .toSet()
   }
 
   // Deliberately not the query the endpoint uses: auth method from the client data, redirect URIs from the admin API.

@@ -94,6 +94,7 @@ private const val COLUMN_PRODUCT_VERSION = "PRODUCT_VERSION"
 private const val COLUMN_OS = "OS"
 private const val COLUMN_OS_VERSION = "OS_VERSION"
 private const val COLUMN_DEVICE_MODEL = "DEVICE_MODEL"
+private const val COLUMN_CLIENT_IP = "CLIENT_IP"
 private const val COLUMN_ATTESTATION_TIMESTAMP = "ATTESTATION_TIMESTAMP"
 private const val COLUMN_SESSION_DATA = "SESSION_DATA"
 private const val COLUMN_SESSION_UPDATED_AT = "SESSION_UPDATED_AT"
@@ -197,6 +198,9 @@ class ZetaGuardClientData(clientId: String, createdAt: LocalDateTime, lastAccess
 
   @Column(name = COLUMN_ATTESTATION_TIMESTAMP, nullable = true) //
   var attestationTimestamp: LocalDateTime? = null
+
+  @Column(name = COLUMN_CLIENT_IP, nullable = true) //
+  var clientIP: String? = null
 
   /**
    * Session data, i.e. the policy engine input (policy-engine-input.yaml) of the last successful authentication or refresh of this client,

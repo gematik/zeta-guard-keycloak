@@ -41,7 +41,7 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.CHALLENGE_TYPE_EMAIL_OT
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientRegistrationStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.server.EMAIL_STATUS_PENDING
 import de.gematik.zeta.zetaguard.keycloak.commons.server.EMAIL_STATUS_VERIFIED
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCodes
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCode
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SecurityEventLogger
 import de.gematik.zeta.zetaguard.keycloak.commons.server.problem
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
@@ -87,7 +87,7 @@ class EmailChangeHandler(
 
     if (request.idpStepUp != null) {
       // A_29911: step-up proof accepted but not evaluated, no 401 insufficient_user_authentication
-      logger.debugf("idp_step_up supplied by client »%s« — accepted but not evaluated", clientData.id)
+      logger.debug("idp_step_up supplied by client — accepted but not evaluated")
     }
 
     if (newEmail.equals(user.email, ignoreCase = true) && user.isEmailVerified) {
@@ -99,13 +99,13 @@ class EmailChangeHandler(
     try {
       EmailOTPMailer.send(session, newEmail, otp)
     } catch (e: EmailException) {
-      logger.errorf(e, "Failed to send email-change OTP for client »%s«", clientData.id)
+      logger.errorf("Failed to send email-change OTP: %s", e.javaClass.simpleName)
       throw ErrorResponseException("email_send_failed", "Failed to send verification email", Response.Status.INTERNAL_SERVER_ERROR)
     }
 
     user.toWritableUser().setSingleAttribute(ATTRIBUTE_USER_PENDING_EMAIL, newEmail)
 
-    logger.infof("Email-change OTP issued for client »%s«", clientData.id)
+    logger.info("Email-change OTP issued")
     Response.status(Response.Status.ACCEPTED)
         .entity(mapOf("status" to EMAIL_STATUS_PENDING, "challenge_type" to CHALLENGE_TYPE_EMAIL_OTP, "email_hint" to newEmail.maskEmail()))
         .build()
@@ -140,7 +140,7 @@ class EmailChangeHandler(
     )
 
     SecurityEventLogger.logEmailChanged(clientId = clientData.id)
-    logger.infof("Identity email changed by client »%s«; removed %d sibling(s) with a pending OTP challenge", clientData.id, pendingSiblingIds.size)
+    logger.infof("Identity email changed; removed %d sibling(s) with a pending OTP challenge", pendingSiblingIds.size)
   }
 
   private fun updateSiblings(userData: ZetaGuardUserData, clientData: ZetaGuardClientData, user: UserModel, realm: RealmModel): List<String> {
@@ -164,7 +164,7 @@ class EmailChangeHandler(
     return pendingSiblingIds
   }
 
-  private fun requestProblem(text: String): Response = problem(Response.Status.BAD_REQUEST, ProblemCodes.INVALID_REQUEST, text)
+  private fun requestProblem(text: String): Response = problem(Response.Status.BAD_REQUEST, ProblemCode.INVALID_REQUEST, text)
 
-  private fun authorizationProblem(text: String) = problem(Response.Status.UNAUTHORIZED, ProblemCodes.UNAUTHORIZED, text)
+  private fun authorizationProblem(text: String) = problem(Response.Status.UNAUTHORIZED, ProblemCode.UNAUTHORIZED, text)
 }

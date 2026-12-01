@@ -210,7 +210,7 @@ class ZetaGuardAccessTokenMapperTest : FunSpec() {
     // The binding of the permit to a single client is covered by MobileIssuancePermitTest (commons-server)
     test("setClaim fails closed when the request carries no mobile issuance permit") {
       val ex = shouldThrow<IllegalStateException> { invokeSetClaim(AccessToken(), mobileOpaSession(), permitted = false) }
-      ex shouldHaveMessage "Mobile token issuance not permitted for client »mobile-client«"
+      ex shouldHaveMessage "Mobile token issuance not permitted for the client"
     }
 
     test("transformRefreshToken fails closed without mobile issuance permit") {
@@ -220,7 +220,7 @@ class ZetaGuardAccessTokenMapperTest : FunSpec() {
           shouldThrow<IllegalStateException> {
             ZetaGuardAccessTokenMapper().transformRefreshToken(RefreshToken(AccessToken()), mockk(), ctx.session, ctx.userSession, ctx.clientSessionCtx)
           }
-      ex shouldHaveMessage "Mobile token issuance not permitted for client »mobile-client«"
+      ex shouldHaveMessage "Mobile token issuance not permitted for the client"
     }
 
     test("setClaim maps SMC-B claims without mobile issuance permit") {

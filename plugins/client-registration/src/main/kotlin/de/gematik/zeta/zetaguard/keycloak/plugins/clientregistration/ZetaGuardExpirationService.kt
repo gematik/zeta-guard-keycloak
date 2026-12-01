@@ -117,7 +117,7 @@ class ZetaGuardExpirationService(private val session: KeycloakSession) {
     val clientId = expirationService.findOldestClients(userName).firstOrNull() ?: return false
     // Not removed means the expiration job has removed it concurrently, which serves the caller just as well
     deleteAndRemoveAllExpiredClients(session, realm, setOf(clientId), cause = RemovalCause.EVICTED).getOrElse {
-      logger.error("⚠️ Failed to remove oldest client »$clientId« for user »$userName«", it)
+      logger.error("⚠️ Failed to remove oldest client of a user", it)
       return false
     }
 
@@ -196,7 +196,7 @@ class ZetaGuardExpirationService(private val session: KeycloakSession) {
         val userProvider = session.userProvider
 
         userNames.forEach {
-          logger.info("🗑️ Removing expired user with id »$it«")
+          logger.info("🗑️ Removing expired user")
           // The Keycloak user may be gone already, e.g. removed in the admin console. Its data is removed all the same, otherwise the
           // expired entry could never be removed and would fail every time.
           userProvider.getUserByUsername(realm, it)?.let { userModel -> userProvider.removeUser(realm, userModel) }
@@ -235,13 +235,13 @@ class ZetaGuardExpirationService(private val session: KeycloakSession) {
       val owner = dataService.findClientOwner(clientId)?.let { userName -> session.userProvider.getUserByUsername(realm, userName) }
 
       if (dataService.deleteClientDataIfPresent(clientId)) {
-        logger.info("🗑️ Removing ${cause.label} client »$clientId«")
+        logger.info("🗑️ Removing ${cause.label} client")
 
         SecurityEventLogger.logClientDeleted(clientId = clientId, reason = cause.reason.value)
         owner?.let { user -> fireClientRemoved(session, realm, user.id, clientId, kclient?.name, cause.reason) }
         kclient != null && realmProvider.removeClient(realm, kclient.id)
       } else {
-        logger.info("⚠️️ Client »$clientId« has already been removed concurrently")
+        logger.info("⚠️️ A client has already been removed concurrently")
 
         false
       }
