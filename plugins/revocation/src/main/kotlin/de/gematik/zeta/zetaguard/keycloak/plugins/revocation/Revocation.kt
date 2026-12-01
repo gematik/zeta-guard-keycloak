@@ -164,7 +164,7 @@ private fun BasicCache<String, String>.putMerged(block: Block) {
     if (replace(block.what, existingJson, merged.toJson(), lifespanSeconds(merged), TimeUnit.SECONDS)) return
   }
 
-  log.warnf("gave up extending the block for session %s after %d attempts", block.what, ATTEMPTS)
+  log.warnf("gave up extending the block for a session after %d attempts", ATTEMPTS)
 }
 
 internal class EmbeddedBlockStore(private val cache: Cache<String, String>) : BlockStore {

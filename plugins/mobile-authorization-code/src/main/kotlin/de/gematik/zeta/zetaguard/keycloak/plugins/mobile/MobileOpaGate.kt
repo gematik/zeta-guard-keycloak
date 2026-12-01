@@ -31,7 +31,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.opa.OpaSessionContext
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.opaTtlDurations
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.toOpaDeviceInfo
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_STATEMENT_RAW
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_LAST_CLIENT_IP
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_ACR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_AMR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_BIRTHDATE
@@ -157,7 +156,7 @@ class MobileOpaGate(private val opaConfig: OPAConfig) {
         authenticationContextClassReference = request.userSession.getNote(ATTRIBUTE_MOBILEUSER_ACR),
         audiences = request.audiences,
         ipAddress = request.session.clientIP,
-        previousIpAddress = request.client.attributes[ATTRIBUTE_LAST_CLIENT_IP] ?: "Unknown",
+        previousIpAddress = request.clientData.clientIP ?: "Unknown",
         postureType = clientStatement?.postureType?.value,
         // A_26973-03 id_token user-data mapping: identifier from »urn:telematik:claims:id«,
         userIdentifier = kvnr,
@@ -216,6 +215,6 @@ private fun ClientModel.clientStatement(): ClientStatementData? {
   val raw = getAttribute(ATTRIBUTE_CLIENT_STATEMENT_RAW) ?: return null
 
   return Either.catch { raw.toObject<ClientStatementData>() }
-      .onLeft { logger.warnf(it, "Failed to read client statement of client »%s«", clientId) }
+      .onLeft { logger.warnf(it, "Failed to read client statement") }
       .getOrNull()
 }

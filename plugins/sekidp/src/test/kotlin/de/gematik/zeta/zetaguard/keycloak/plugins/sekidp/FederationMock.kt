@@ -21,6 +21,8 @@
  * For additional notes and disclaimer from gematik and in case of changes by gematik find details in the "Readme" file.
  * #L%
  */
+@file:Suppress("unused")
+
 package de.gematik.zeta.zetaguard.keycloak.plugins.sekidp
 
 import arrow.core.getOrElse
@@ -31,6 +33,7 @@ import com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import de.gematik.zeta.zetaguard.keycloak.commons.server.EC_CURVE_P256
+import de.gematik.zeta.zetaguard.keycloak.commons.server.TYPE_ENTITY_STATEMENT
 import de.gematik.zeta.zetaguard.keycloak.commons.server.signData
 import java.nio.charset.StandardCharsets
 import java.security.KeyPair
@@ -52,6 +55,7 @@ private const val STATEMENT_LIFETIME_SECONDS = 300
 private val instanceCounter = AtomicInteger()
 
 /** The endpoints [FederationMock] serves. */
+@Suppress("unused")
 enum class FederationEndpoint {
   FEDMASTER_STATEMENT,
   FEDMASTER_FETCH,
@@ -68,7 +72,6 @@ enum class FederationEndpoint {
  * JWK set) and its protocol key (signs ID tokens).
  */
 class FederationKey(val kid: String) {
-
   val keyPair: KeyPair =
       KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec(EC_CURVE_P256)) }.generateKeyPair()
 
@@ -83,7 +86,7 @@ class FederationKey(val kid: String) {
   ): String {
     val header = buildMap<String, Any> {
       put("alg", alg)
-      put("typ", "entity-statement+jwt")
+      put("typ", TYPE_ENTITY_STATEMENT)
       kid?.let { put("kid", it) }
       putAll(extraHeaders)
     }
@@ -140,7 +143,8 @@ class FederationMock : AutoCloseable {
   fun serve(endpoint: FederationEndpoint, body: String, status: Int = 200) {
     server.stubFor(
         any(urlPathEqualTo(path(endpoint)))
-            .willReturn(aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body)))
+            .willReturn(aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body))
+    )
   }
 
   /** Every path the mock was asked for, in order. */
@@ -199,7 +203,8 @@ class FederationMock : AutoCloseable {
                           "authorization_endpoint" to authorizationEndpoint,
                           "token_endpoint" to tokenEndpoint,
                           "signed_jwks_uri" to signedJwksUri,
-                      )),
+                      )
+              ),
       )
 
   /** The SekIDP entity statement without the `openid_provider` [endpoint]. */

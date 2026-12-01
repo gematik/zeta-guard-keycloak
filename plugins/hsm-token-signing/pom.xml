@@ -5,7 +5,7 @@
     <parent>
         <groupId>de.gematik.zeta.zeta-guard</groupId>
         <artifactId>keycloak-zeta</artifactId>
-        <version>2.0.2</version>
+        <version>2.0.4</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
 
@@ -80,6 +80,16 @@
             <groupId>de.gematik.zeta.zeta-guard</groupId>
             <artifactId>java-hsm-proxy-provider</artifactId>
             <version>${java-hsm-proxy-provider.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>de.gematik.zeta.zeta-guard</groupId>
+            <artifactId>commons-server</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.keycloak</groupId>
+            <artifactId>keycloak-services</artifactId>
         </dependency>
     </dependencies>
 </project>

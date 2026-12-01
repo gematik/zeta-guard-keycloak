@@ -60,8 +60,8 @@ object OpaGateEnforcer {
     }
 
     val payloadJson = buildPayloadJson(opaGateInput)
-    logger.debugf("🛡 OPA TokenPolicy payload/input -> %s", payloadJson)
-    logger.debugf("🛡 OPA TokenPolicy decision endpoint -> %s%s", opaConfig.opaBaseUrl, opaConfig.decisionPath)
+    logger.debugf("🛡 OPA TokenPolicy payload/input -> »%s«", payloadJson)
+    logger.debugf("🛡 OPA TokenPolicy decision endpoint -> »%s%s«", opaConfig.opaBaseUrl, opaConfig.decisionPath)
 
     val decision = OpaDecisionClient.evaluate(httpClient, opaConfig, payloadJson)
     val outcome = mapDecisionToOutcome(decision, payloadJson)

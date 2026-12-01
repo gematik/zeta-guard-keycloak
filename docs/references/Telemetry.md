@@ -2,6 +2,37 @@
 
 ## Logs
 
+The security events below are emitted as OpenTelemetry log records only, through the OpenTelemetry Logs API. They do
+not pass through Keycloak's logging, so they never appear in the console log (or any other log handler) and are not
+visible to operations; they are exported via OTLP to the endpoint configured with `KC_TELEMETRY_ENDPOINT`, e.g. the
+telemetry gateway. This requires telemetry logs to be enabled (see
+[Environment variables](Environment_variables.md#security-events)); otherwise the events are discarded.
+
+The instrumentation scope tells the security events apart from Keycloak's regular logs, which are exported to the same
+endpoint:
+
+| Instrumentation scope       | Events                                                |
+|-----------------------------|-------------------------------------------------------|
+| `zetaguard.securityEvents`  | all `zeta.authn.*` events                             |
+| `zetaguard.attackDetection` | `zeta.attack_detected` ("Possible attack detected")   |
+
+Every record is an OpenTelemetry event (OTLP field `event_name`). The event names follow OpenTelemetry's
+[naming conventions](https://opentelemetry.io/docs/specs/semconv/general/naming/). The `zeta.authn.*` events also carry
+their event type of the OWASP logging vocabulary in the body and in the attribute `event_type`, which is **deprecated**
+and will be removed in a future release; use the event name instead.
+
+| Event name                              | Event type (`event_type`)          |
+|-----------------------------------------|------------------------------------|
+| `zeta.authn.authorization_code_invalid` | `authn_authorization_code_invalid` |
+| `zeta.authn.client_deleted`             | `authn_client_deleted`             |
+| `zeta.authn.client_registered`          | `authn_client_registered`          |
+| `zeta.authn.client_registration_failed` | `authn_client_registration_fail`   |
+| `zeta.authn.email_changed`              | `authn_email_change`               |
+| `zeta.authn.token_created`              | `authn_token_created`              |
+| `zeta.attack_detected`                  | —                                  |
+
+The level below is the record's severity (`severityText`), the properties are its attributes.
+
 ### Event authn_authorization_code_invalid
 
 **Description:** invalid authorization code received during
@@ -14,10 +45,10 @@ SMC-B token exchange
 
 **Properties:**
 
-| Key                  | Requirement Level | Value Type | Description                                     | Example Values                     |
-|----------------------|-------------------|------------|-------------------------------------------------|------------------------------------|
-| `zeta-client.reason` | mandatory         | string     | Reason why the authorization code was rejected. |                                    |
-| `event_type`         | mandatory         | string     | Security event type                             | `authn_authorization_code_invalid` |
+| Key                  | Requirement Level | Value Type | Description                                                     | Example Values                     |
+|----------------------|-------------------|------------|-----------------------------------------------------------------|------------------------------------|
+| `zeta-client.reason` | mandatory         | string     | Reason why the authorization code was rejected.                 |                                    |
+| `event_type`         | mandatory         | string     | **Deprecated**, use the event name instead. Security event type | `authn_authorization_code_invalid` |
 
 ### Event authn_client_deleted:clientId
 
@@ -33,11 +64,11 @@ POST /realms/zeta-guard/zeta/identity/email/verify; expired clients are deleted 
 
 **Properties:**
 
-| Key                  | Requirement Level | Value Type | Description                        | Example Values                                                            |
-|----------------------|-------------------|------------|------------------------------------|---------------------------------------------------------------------------|
-| `auth.client_id`     | mandatory         | string     | Client id of the deleted client    |                                                                           |
-| `zeta-client.reason` | mandatory         | string     | Reason why the client was deleted. | `max_clients_exceeded`, `expired`, `user_request`, `email_change_pending` |
-| `event_type`         | mandatory         | string     | Security event type                | `authn_client_deleted`                                                    |
+| Key                  | Requirement Level | Value Type | Description                                                     | Example Values                                                            |
+|----------------------|-------------------|------------|-----------------------------------------------------------------|---------------------------------------------------------------------------|
+| `auth.client_id`     | mandatory         | string     | Client id of the deleted client                                 |                                                                           |
+| `zeta-client.reason` | mandatory         | string     | Reason why the client was deleted.                              | `max_clients_exceeded`, `expired`, `user_request`, `email_change_pending` |
+| `event_type`         | mandatory         | string     | **Deprecated**, use the event name instead. Security event type | `authn_client_deleted`                                                    |
 
 ### Event authn_client_registered:clientId
 
@@ -50,10 +81,10 @@ POST /realms/zeta-guard/zeta/identity/email/verify; expired clients are deleted 
 
 **Properties:**
 
-| Key              | Requirement Level | Value Type | Description         | Example Values            |
-|------------------|-------------------|------------|---------------------|---------------------------|
-| `auth.client_id` | mandatory         | string     | Client id           |                           |
-| `event_type`     | mandatory         | string     | Security event type | `authn_client_registered` |
+| Key              | Requirement Level | Value Type | Description                                                     | Example Values            |
+|------------------|-------------------|------------|-----------------------------------------------------------------|---------------------------|
+| `auth.client_id` | mandatory         | string     | Client id                                                       |                           |
+| `event_type`     | mandatory         | string     | **Deprecated**, use the event name instead. Security event type | `authn_client_registered` |
 
 ### Event authn_client_registration_fail
 
@@ -69,12 +100,12 @@ POST /realms/zeta-guard/zeta/identity/email/verify; expired clients are deleted 
 
 **Properties:**
 
-| Key                  | Requirement Level | Value Type | Description                                                   | Example Values                                                                          |
-|----------------------|-------------------|------------|---------------------------------------------------------------|-----------------------------------------------------------------------------------------|
-| `auth.client_id`     | mandatory         | string     | Client id                                                     |                                                                                         |
-| `zeta-client.reason` | mandatory         | string     | Reason why the client registration was rejected.              | `integrity_provider_unavailable`, `registration_expired`, `too_many_clients_registered` |
-| `event_type`         | mandatory         | string     | Security event type                                           | `authn_client_registration_fail`                                                        |
-| `user.roles`         | mandatory         | string     | User type (`Versicherter`, `Leistungserbringer`, `Unbekannt`) | `Leistungserbringer`                                                                    |
+| Key                  | Requirement Level | Value Type | Description                                                     | Example Values                                                                          |
+|----------------------|-------------------|------------|-----------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| `auth.client_id`     | mandatory         | string     | Client id                                                       |                                                                                         |
+| `zeta-client.reason` | mandatory         | string     | Reason why the client registration was rejected.                | `integrity_provider_unavailable`, `registration_expired`, `too_many_clients_registered` |
+| `event_type`         | mandatory         | string     | **Deprecated**, use the event name instead. Security event type | `authn_client_registration_fail`                                                        |
+| `user.roles`         | mandatory         | string     | User type (`Versicherter`, `Leistungserbringer`, `Unbekannt`)   | `Leistungserbringer`                                                                    |
 
 ### Event authn_email_change:clientId
 
@@ -86,10 +117,10 @@ POST /realms/zeta-guard/zeta/identity/email/verify; expired clients are deleted 
 
 **Properties:**
 
-| Key              | Requirement Level | Value Type | Description                         | Example Values                         |
-|------------------|-------------------|------------|-------------------------------------|----------------------------------------|
-| `auth.client_id` | mandatory         | string     | Client id that performed the change | `13c32c3e-57e6-42c2-82f1-d8346fcc7ed1` |
-| `event_type`     | mandatory         | string     | Security event type                 | `authn_email_change`                   |
+| Key              | Requirement Level | Value Type | Description                                                     | Example Values                         |
+|------------------|-------------------|------------|-----------------------------------------------------------------|----------------------------------------|
+| `auth.client_id` | mandatory         | string     | Client id that performed the change                             | `13c32c3e-57e6-42c2-82f1-d8346fcc7ed1` |
+| `event_type`     | mandatory         | string     | **Deprecated**, use the event name instead. Security event type | `authn_email_change`                   |
 
 ### Event authn_token_created:clientId
 
@@ -103,13 +134,13 @@ registration
 
 **Properties:**
 
-| Key                                  | Requirement Level       | Value Type | Description                             | Example Values                |
-|--------------------------------------|-------------------------|------------|-----------------------------------------|-------------------------------|
-| `auth.client_id`                     | mandatory               | string     | Client id                               |                               |
-| `client_registration.client.os.name` | conditionally mandatory | string     | Client operating system name            | `android`                     |
-| `client_registration.datetime`       | mandatory               | int        | Timestamp of client registration        | `1784561340`                  |
-| `client_registration.result`         | mandatory               | string     | Result of attempted client registration | `PENDING`, `VALID`, `INVALID` |
-| `event_type`                         | mandatory               | string     | Security event type                     | `authn_token_created`         |
+| Key                                  | Requirement Level       | Value Type | Description                                                     | Example Values                |
+|--------------------------------------|-------------------------|------------|-----------------------------------------------------------------|-------------------------------|
+| `auth.client_id`                     | mandatory               | string     | Client id                                                       |                               |
+| `client_registration.client.os.name` | conditionally mandatory | string     | Client operating system name                                    | `android`                     |
+| `client_registration.datetime`       | mandatory               | int        | Timestamp of client registration                                | `1784561340`                  |
+| `client_registration.result`         | mandatory               | string     | Result of attempted client registration                         | `PENDING`, `VALID`, `INVALID` |
+| `event_type`                         | mandatory               | string     | **Deprecated**, use the event name instead. Security event type | `authn_token_created`         |
 
 ### Event "Possible attack detected"
 

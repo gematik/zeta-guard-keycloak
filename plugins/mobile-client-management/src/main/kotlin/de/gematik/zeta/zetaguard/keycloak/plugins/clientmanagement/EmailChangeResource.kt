@@ -24,7 +24,7 @@
 package de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement
 
 import arrow.core.getOrElse
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCodes
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCode
 import de.gematik.zeta.zetaguard.keycloak.commons.server.problem
 import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
@@ -56,15 +56,19 @@ class EmailChangeResource(private val session: KeycloakSession) {
     val zetaClient =
         pepClientDataService.clientFromPep(zetaClientData).mapLeft {
           problem(
-              Response.Status.UNAUTHORIZED,
-              ProblemCodes.UNAUTHORIZED,
-              "Caller unknown",
-              "Email change requires the client data forwarded by the PEP (header »zeta-client-data«)",
+              status = Response.Status.UNAUTHORIZED,
+              code = ProblemCode.UNAUTHORIZED,
+              title = "Caller unknown",
+              detail = "Email change requires the client data forwarded by the PEP (header »zeta-client-data«)",
           )
         }.getOrElse { return it }
 
-    session.context.realm.getClientByClientId(zetaClient.id)?.takeIf { it.isEnabled }
-      ?: return problem(Response.Status.UNAUTHORIZED, ProblemCodes.UNAUTHORIZED, "Caller unknown", "Unknown or disabled client")
+    session.context.realm.getClientByClientId(zetaClient.id)?.takeIf { it.isEnabled } ?: return problem(
+        status = Response.Status.UNAUTHORIZED,
+        code = ProblemCode.UNAUTHORIZED,
+        title = "Caller unknown",
+        detail = "Unknown or disabled client"
+    )
 
     EmailChangeHandler(session, dataService).handle(zetaClient, request)
   }

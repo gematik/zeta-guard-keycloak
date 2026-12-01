@@ -181,4 +181,18 @@
             <column name="SESSION_UPDATED_AT" type="TIMESTAMP"/>
         </addColumn>
     </changeSet>
+
+    <changeSet id="store-client_ip" author="Markus Dahm">
+        <addColumn tableName="ZETA_CLIENT_DATA">
+            <column name="CLIENT_IP" type="VARCHAR(255)"/>
+        </addColumn>
+    </changeSet>
+
+    <!-- Delete old entries from DB (Cleanup). They new attribute will be set lazily during token exchange -->
+    <changeSet id="migrate-client_ip" author="Markus Dahm">
+        <sql>
+            DELETE FROM ${database.defaultSchemaName}.CLIENT_ATTRIBUTES ca
+                WHERE ca.NAME = 'zeta-guard.client.client_ip';
+        </sql>
+    </changeSet>
 </databaseChangeLog>

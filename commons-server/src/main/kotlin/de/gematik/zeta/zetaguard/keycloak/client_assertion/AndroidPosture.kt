@@ -76,25 +76,33 @@ constructor(
     @field:JsonProperty(PROPERTY_DEVICE_POLICY_MANAGER)
     val devicePolicyManager: DevicePolicyManager? = null,
     @field:JsonProperty(PROPERTY_KEY_ATTESTATION_CERTIFICATE_CHAIN)
-    @field:JsonPropertyDescription("The certificate chain from the Android Key Attestation")
+    @field:JsonPropertyDescription("""Optional und nur informativ: X.509-Zertifikatskette der Android Key
+      Attestation des Attestation Keys, wie bei der DCR übermittelt
+      (dcr-request.yaml, Variante Android Attestation), jedes Zertifikat
+      Base64-kodiert (DER). KEIN Vertrauensanker zur Laufzeit: Der AuthS
+      verifiziert signed_client_data_hash gegen den bei der DCR gepinnten
+      Attestation Key (ak_jkt) und lehnt den Request ab, wenn der öffentliche
+      Schlüssel des Blatt-Zertifikats nicht zu ak_jkt passt. Clients SOLLEN
+      das Feld weglassen.""")
     val keyAttestationCertificateChain: List<String>? = null,
+
     @field:JsonProperty(PROPERTY_PLAY_INTEGRITY_TOKEN)
-    @field:JsonPropertyDescription("""ECDSA-P-256-Signatur über clientDataHash (siehe Schemabeschreibung),
-      erstellt im TEE / StrongBox mit dem bei der DCR attestierten
-      Attestation Key (PrK.AK.Sig, KeyStore-Alias Alias_AK). Signaturverfahren
-      SHA256withECDSA mit clientDataHash (32 Byte) als Nachricht, d. h. der
-      AuthS verifiziert ES256 über die Nachricht clientDataHash. Kodierung:
-      DER (ASN.1 ECDSA-Sig-Value, wie von java.security.Signature geliefert),
-      Base64url ohne Padding. Format gemäß dcr-request.yaml,
-      definitions/hash_signature. Der AuthS verifiziert ausschließlich gegen den
-      gepinnten Attestation Key (ak_jkt). Entspricht funktional signature in
-      posture-apple.yaml.""")
+    @field:JsonPropertyDescription("""Optional: Das von der Google Play Integrity API ausgestellte Token
+      (IntegrityTokenProvider.request mit requestHash = Base64url(clientDataHash)
+      ohne Padding). Der AuthS entschlüsselt / prüft das Token und MUSS
+      verifizieren, dass requestDetails.requestHash dem selbst berechneten
+      clientDataHash entspricht, requestDetails.requestPackageName zur
+      gepinnten App-Identität passt und requestDetails.timestampMillis frisch
+      ist; andernfalls wird das Token verworfen (meets_*_integrity = false).
+      Aus einem gültigen Token erzeugt der AuthS die meets_*_integrity Claims.""")
     val playIntegrityToken: String? = null,
+
     @field:JsonProperty(PROPERTY_NONCE)
     @field:JsonPropertyDescription("""Die vom AuthS über GET /nonce bezogene Nonce, unverändert als String.
       Geht als UTF-8-Bytes in clientDataHash ein (siehe Schemabeschreibung).
       Einmalig verwendbar.""")
     val nonce: String,
+
     @field:JsonProperty(PROPERTY_SIGNED_CLIENT_DATA_HASH)
     @field:JsonPropertyDescription("""ECDSA-P-256-Signatur über clientDataHash (siehe Schemabeschreibung),
       erstellt im TEE / StrongBox mit dem bei der DCR attestierten

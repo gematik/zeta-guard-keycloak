@@ -2,6 +2,61 @@
 
 # Release Notes ZETA PDP
 
+## Release 2.0.4
+
+### Breaking Changes
+
+- Security events and attack detection events are no longer
+  written to the console log, so they are not visible to
+  operations. They are emitted as OpenTelemetry log records
+  only and exported via OTLP (instrumentation scopes
+  `zetaguard.securityEvents` and `zetaguard.attackDetection`).
+  This requires the feature `opentelemetry-logs`
+  (`KC_FEATURE_OPENTELEMETRY_LOGS=enabled`),
+  `KC_TELEMETRY_LOGS_ENABLED=true` and `KC_TELEMETRY_ENDPOINT`.
+  Without them the events are discarded and a warning is
+  logged at startup. See
+  [Environment variables](docs/references/Environment_variables.md#security-events) (A_25746)
+- Numeric attributes of security events
+  (`client_registration.datetime`, `attackDetection.capecId`)
+  are now sent as numbers instead of strings.
+- Email verification (out-of-band validation): a wrong OTP is answered with the problem code `invalid_otp` instead of
+  `invalidCode` (ANFTI2-1080). Clients that evaluate the code need a ZETA SDK with the matching change
+
+### changed:
+
+- Client/user expiration job: runs via Keycloak's `ClusterAwareScheduledTaskRunner`, so it no longer runs concurrently on
+  several nodes of a cluster. Failures are logged as »Failed to run scheduled task ClientExpirationTask« and the
+  transaction is rolled back
+- The last client IP (input `previous_ip_address` of the refresh-token policy decision) is stored in the new column
+  `ZETA_CLIENT_DATA.CLIENT_IP` instead of the client attribute `zeta-guard.client.client_ip`. Existing values are
+  not migrated: the Liquibase changeset `migrate-client_ip` deletes the old attribute, the column is filled at the
+  client's next token exchange
+- bump version of spree-integrity-provider (SIP) to 2.0.11, with better support for readiness probe for VAU configuration
+- Security events and attack detection events are now
+  OpenTelemetry events. The attribute `event_type` (e.g.
+  `authn_client_registered`) is still sent, but is
+  **deprecated** and will be removed in a future release.
+  Consumers should switch to the event name. See
+  [Telemetry](docs/references/Telemetry.md).
+- Privacy-compliant logging (A_25744): log messages no longer contain subject DNs, session ids, client ids or user
+  names; OTP e-mail failures only log the exception class
+- BouncyCastle of the hardened Keycloak image updated to 1.87 (CVE-2026-103611); the jar files of the image are replaced
+
+## Release 2.0.3
+
+### changed:
+- HSM token signing fails closed when the HSM key can't be loaded (ANFTI2-1107): the `zeta-hsm-token-signing` key
+  provider then exposes an active placeholder key without key material (kid `hsm-unavailable-<component id>`, not
+  published in the JWKS), so token signing fails with a 5xx instead of silently falling back to a remaining software key
+  (e.g. `ecdsa-generated`). With `KC_SPI_KEYS_ZETA_HSM_TOKEN_SIGNING_FAIL_CLOSED=false` the previous behaviour applies
+- Entity statement (`.well-known/openid-federation`, ANFTI2-1107): if the realm has a `zeta-hsm-token-signing` key
+  provider, it is always signed with that HSM key, never with a software key; if the HSM key is unavailable the endpoint
+  returns 503. Without HSM token signing the active ES256 key signs as before
+- Token exchange: an HSM signing failure returns 503 with `Retry-After` again instead of 400
+- OpenJDK of the hardened Keycloak image updated to 21.0.13.1 (`java-21-openjdk-headless-21.0.13.1.2-1.2.el9`)
+  because of CVE-2026-114938 ("java4shell", heap out-of-bounds write in the AVX-512 Base64 decoder of HotSpot on x86-64) and other CVEs
+
 ## Release 2.0.2
 
 ### added:
@@ -206,6 +261,76 @@
   certificate's CN and O, the values of the token claims `common_name` and `organization_name`; before, both were
   missing. For the SekIDP login (and its refresh), the new fields `organizationName` (`urn:telematik:claims:organization`)
   and `birthdate` (only with the user's consent) are added. Policies can now base their decision on these values.
+
+## Release 1.3.5
+
+### changed:
+
+- OpenJDK of the hardened Keycloak image updated to 21.0.13.1 (`java-21-openjdk-headless-21.0.13.1.2-1.2.el9`)
+  because of CVE-2026-114938 ("java4shell", heap out-of-bounds write in the AVX-512 Base64 decoder of HotSpot on x86-64) and other CVEs
+
+## Release 1.3.4
+
+### added:
+- Entity statement: `metadata.openid_relying_party` carries `ti_features_supported`, `client_name`, `organization_name`,
+  `keywords`, `contacts` and `default_acr_values` (A_23034-02), plus a `metadata.federation_entity` block; set through
+  `ENTITY_STATEMENT_CLIENT_NAME`, `_ORGANIZATION_NAME`, `_CONTACT_EMAIL` and `_ID_TOKEN_VERSION`
+- `ENTITY_STATEMENT_REDIRECT_URIS` (comma-separated) sets the published `redirect_uris`; unset, those of all realm clients
+
+### fixed:
+- Mobile flow: the authserver issues KVNR tokens only within a request that passed the policy engine decision for that
+  client (or for the reduced e-mail-binding token). Other grants on a SekIDP session no longer yield such tokens
+- Keycloak's standard token exchange is disabled in the image; exchanges the 𝝵-Guard providers decline get HTTP 400
+- The e-mail-binding token exchange requires a DPoP proof of the key its subject token is bound to
+- The well-known configuration announces `response_types_supported` `code` only
+- TPM attestation is disabled until the expected protocol update.
+- The entity statement at `.well-known/openid-federation` is served with Content-Type `application/entity-statement+jwt`
+  as OpenID Federation requires, instead of `application/jwt`. Requests with `Accept: application/entity-statement+jwt`
+  no longer fail with 406, so a federation master can fetch it. Resolves ANFTI2-1074
+- Removed the compromised emSign/eMudhra root CAs (CVE-2026-114406 / CVE-2026-91403) from the hardened Keycloak image's
+    Java truststore (cacerts) and OS trust bundles
+- The client expiration job no longer removes all expired clients in a single transaction. After a load test with
+  hundreds of thousands of clients that transaction exceeded the transaction timeout and was rolled back on every run,
+  while memory grew until the container was killed (`OOMKilled`). A run now removes at most
+  `CLIENT_REGISTRATION_EXPIRATION_BATCH_SIZE` (default `500`) entries, oldest first, and leaves the rest to the next
+  run. With a large backlog, shorten `CLIENT_REGISTRATION_SCHEDULER_INTERVAL` or raise the batch size
+- The client expiration job also removes the data of an expired user whose Keycloak user no longer exists (e.g. deleted in
+  the admin console). Before, the removal failed every time
+- The maximum number of clients per user (`SMCB_USER_MAX_CLIENTS`, A_25748-02) now also holds for concurrent token
+  exchanges, across all Keycloak instances: binding a new client locks the user's row in `ZETA_USER_DATA` and evicts the
+  oldest clients until the limit is kept. Resolves ANFTI2-1031
+- The refresh token's `exp` (and `refresh_expires_in`) is capped at the session end, and rotation no longer extends the
+  session: clients must re-authenticate by token exchange after the first refresh token's TTL (A_25662)
+  Resolves ANFTI2-1013, ANFTI2-727
+- Client Registration: Implemented check that `jwks`, `grant_types`, `client_name` and `token_endpoint_auth_method` are set
+  Resolves ANFTI2-1019
+- Client Registration: Strip several URI values to prevent Keycloak making requests to attacker controlled targets
+
+### changed:
+- The SekIDP mTLS client (PAR and token requests, FedMaster, Entity-Statement and JWKS), OPA HTTP client and the OCSP HTTP client use now `connections-http-client` providers
+of their own, not the `default` HTTP provider. However, they all share the same configuration.
+- Netty dependencies for Keycloak bumped to version 4.1.139 via override of Jar-Files in the OCI image
+- BouncyCastle dependencies for Keycloak bumped to version 1.86 via override of Jar-Files in the OCI image
+- **BREAKING** Hardening: Keycloak features not used by 𝝵-Guard are disabled in the image (`KC_FEATURES_DISABLED`):
+  `account`, `account-api`, `ciba`, `device-flow`, `jwt-authorization-grant`, `authorization`,
+  `admin-fine-grained-authz`, `impersonation`, `workflows`, `identity-brokering-api`, `twitter-broker`, and the
+  `.well-known/uma2-configuration` endpoint. Their endpoints (e.g. `/realms/{realm}/account`, device and CIBA
+  endpoints) return 404, their grant types are rejected with `unsupported_grant_type`. Features set via
+  `KC_FEATURES_DISABLED` are added to this set
+- MariaDB JDBC driver for Keycloak bumped to version 3.5.9 via override of Jar-Files in the OCI image (CVE-2026-55856, CVE-2026-55857, CVE-2026-55858)
+- Jackson dependencies (`jackson-core`, `jackson-databind`) for Keycloak bumped to version 2.21.7 via override of Jar-Files in the OCI image (CVE-2026-68494, CVE-2026-68497, CVE-2026-89425, CVE-2026-91776, CVE-2026-91777, CVE-2026-89407, CVE-2026-19032, CVE-2026-77310, CVE-2026-83557)
+
+## Release 1.3.3
+
+### changed:
+- **Hardened Dynamic Client Registration against privilege escalation (CVE-2026-15572).**
+  Keycloak's native client-registration endpoints (`default`, `install`,
+  `saml2-entity-descriptor`) are disabled, and the RFC 7592 update/delete operations
+  (`PUT`/`DELETE`) are removed from the OIDC registration — only `POST`/`GET` on
+  `/clients-registrations/openid-connect` remain. This closes the mapper type-swap on
+  update (an allowed mapper type could be swapped to a disallowed one such as
+  `oidc-hardcoded-role-mapper` via the update endpoint, injecting privileged roles) and
+  the broad `ClientRepresentation` registration surface it relied on.
 
 ## Release 1.3.2
 

@@ -104,7 +104,6 @@ const val ATTRIBUTE_SMCBUSER_TELEMATIK_ID = "zetaguard.smcbuser.telematik_id"
 const val ATTRIBUTE_SMCBUSER_PROFESSION_OID = "zetaguard.smcbuser.profession_oid"
 const val ATTRIBUTE_SMCBUSER_NAME = "zetaguard.smcbuser.name"
 const val ATTRIBUTE_SMCBUSER_ORGANISATION = "zetaguard.smcbuser.organisation"
-const val ATTRIBUTE_LAST_CLIENT_IP = "zeta-guard.client.client_ip"
 
 const val CLAIM_CLIENT_STATEMENT = "client_statement"
 const val CLAIM_CLIENT_KEY = "client_key"
@@ -125,6 +124,7 @@ const val ZETA_CLIENT = "zeta-client"
 const val ATTRIBUTE_REALM_CLIENT_JOB_DISABLED = "zeta-guard.realm.client_job.disabled"
 
 const val USE_DPOP_NONCE = "use_dpop_nonce"
+const val TYPE_ENTITY_STATEMENT = "entity-statement+jwt"
 
 // https://www.keycloak.org/securing-apps/client-registration
 const val OIDC_CLIENT_REGISTRATION_PATH = "/realms/{realm-name}/clients-registrations/openid-connect"
@@ -142,6 +142,8 @@ const val KEYCLOAK_REALM_PATH = "/realms/{realm-name}"
 const val ZETAGUARD_TOKEN_EXCHANGE_PROVIDER_ID = "zeta-smc-b-token-exchange"
 const val EMAIL_BINDING_TOKEN_EXCHANGE_PROVIDER_ID = "zeta-email-binding-token-exchange"
 const val SMCB_IDENTITY_PROVIDER_ID = "zeta-smc-b-oidc"
+const val HSM_PROVIDER_ID = "zeta-hsm-token-signing"
+const val ENTITIY_STATEMENT_PROVIDER_ID = "zeta-guard-entity-statement"
 
 const val SEKIDP_IDENTITY_PROVIDER_ID = "zeta-sekidp-oidc"
 const val SEKIDP_MTLS_HTTP_CLIENT_ID = "zeta-sekidp-mtls"

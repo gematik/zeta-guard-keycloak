@@ -23,13 +23,15 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins
 
-import de.gematik.zeta.zetaguard.keycloak.plugins.hsm.tokensigning.HsmUnavailableException
+import de.gematik.zeta.zetaguard.keycloak.plugins.hsm.tokensigning.HSMUnavailableException
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import jakarta.ws.rs.core.Response.Status.BAD_REQUEST
 import jakarta.ws.rs.core.Response.Status.SERVICE_UNAVAILABLE
+import java.security.InvalidKeyException
 import java.security.SignatureException
 import org.keycloak.OAuthErrorException.TEMPORARILY_UNAVAILABLE
+import org.keycloak.crypto.SignatureException as KeycloakSignatureException
 
 class ErrorsTest :
     StringSpec({
@@ -51,19 +53,24 @@ class ErrorsTest :
         hasSigningFailureCause(wrapped) shouldBe true
       }
 
-      "hasSigningFailureCause detects HsmUnavailableException by FQCN (cold-start path)" {
+      "hasSigningFailureCause detects Keycloak's SignatureException (HSM placeholder key without key material)" {
+        val placeholder = KeycloakSignatureException("Signing failed", InvalidKeyException("No installed provider supports this key"))
+        hasSigningFailureCause(RuntimeException("token exchange failed", placeholder)) shouldBe true
+      }
+
+      "hasSigningFailureCause detects HSMUnavailableException by FQCN (cold-start path)" {
         // Test fixture lives at the *production* FQCN on the test classpath only. The smc-b-token-exchange module does
         // NOT depend on hsm-token-signing in Maven — production code matches by literal FQCN string. This test pins the
         // wire contract: a Throwable whose class name matches the production FQCN is treated as a signing failure.
-        hasSigningFailureCause(HsmUnavailableException("HSM unreachable")) shouldBe true
+        hasSigningFailureCause(HSMUnavailableException("HSM unreachable")) shouldBe true
       }
 
       "HSM_UNAVAILABLE_FQCN string contract — production class must live at this exact path" {
         // If you ever rename / move the production class, three things must change in lockstep:
         //   1. plugins/smc-b-token-exchange/.../Errors.kt              — the HSM_UNAVAILABLE_FQCN constant
-        //   2. plugins/hsm-token-signing/.../HsmUnavailableException   — the production class
+        //   2. plugins/hsm-token-signing/.../HSMUnavailableException   — the production class
         //   3. this test                                                — the expected FQCN below
-        HSM_UNAVAILABLE_FQCN shouldBe "de.gematik.zeta.zetaguard.keycloak.plugins.hsm.tokensigning.HsmUnavailableException"
+        HSM_UNAVAILABLE_FQCN shouldBe "de.gematik.zeta.zetaguard.keycloak.plugins.hsm.tokensigning.HSMUnavailableException"
       }
 
       "hasSigningFailureCause returns false for unrelated errors" {

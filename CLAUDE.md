@@ -85,9 +85,10 @@ in `docker-keycloak/pom.xml`, an entry in `aggregate-code-coverage/pom.xml`, and
 
 - Error handling uses Arrow: `either { … }`, `ensure(cond) { KeycloakError(<OAuth error>, "message", <HTTP status>) }`, `.bind()`,
   `Either.catch {}.mapLeft {}`. Follow this rather than throwing.
-- Logging via JBoss `Logger`; values in messages are quoted with `»…«`.
-- User-facing changes go into `ReleaseNotes.md` under the `## Release TODO` section (`### added:` / `### changed:`), marking incompatible
-  changes with `**BREAKING**`.
+- Logging via JBoss `Logger`; values in messages are quoted with `»…«`. Security events are the exception: they go through
+  `SecurityEventLogger` / `AttackDetectionLogger` (OTLP only via `SecurityTelemetry`, never the console log).
+- User-facing changes go into `ReleaseNotes.md` under the `## Release TODO` section: incompatible changes under
+  `### Breaking Changes`, everything else under `### added:` / `### changed:`.
 
 ## Claude directives
 

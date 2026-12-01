@@ -35,7 +35,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.RESPONSE_MEMBER_EMAIL_H
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION
 import de.gematik.zeta.zetaguard.keycloak.commons.server.isSuccessStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.server.permitMobileIssuance
-import de.gematik.zeta.zetaguard.keycloak.commons.server.rememberLastClientIp
 import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
 import de.gematik.zeta.zetaguard.keycloak.plugins.ZetaGuardTokenManager
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
@@ -44,6 +43,7 @@ import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPMailer
 import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPService
 import de.gematik.zeta.zetaguard.keycloak.commons.email.verifiedEmail
 import de.gematik.zeta.zetaguard.keycloak.commons.maskEmail
+import de.gematik.zeta.zetaguard.keycloak.commons.server.clientIP
 import de.gematik.zeta.zetaguard.keycloak.plugins.emailbinding.EMAIL_BINDING_SCOPE_NAMES
 import de.gematik.zeta.zetaguard.keycloak.plugins.emailbinding.withTokenScopesReducedTo
 import de.gematik.zeta.zetaguard.keycloak.plugins.mobile.MobileOpaGate
@@ -86,12 +86,14 @@ class ZetaGuardAuthorizationCodeGrantType(private val opaConfig: OPAConfig = OPA
   override fun process(context: OAuth2GrantType.Context): Response {
     setContext(context)
 
-    issuance = resolveIssuance()
-
+    val clientData = ZetaGuardDataService(DefaultEMCreator(session)).findClientData(client.clientId)
+    issuance = resolveIssuance(clientData)
     val response = super.process(context)
+
     if (issuance is Issuance.Full && response.isSuccessStatus()) {
-      rememberLastClientIp(session, client)
+      clientData?.clientIP = session.clientIP
     }
+
     return response
   }
 
@@ -140,7 +142,7 @@ class ZetaGuardAuthorizationCodeGrantType(private val opaConfig: OPAConfig = OPA
 
     val builder = super.createTokenResponseBuilder(user, userSession, effectiveCtx, scopeParam, clientPolicyContextGenerator)
     if (issuance is Issuance.EmailConfirmationRequired) {
-      logger.infof("Mobile client »%s« not bound — issuing reduced email-binding token", client.clientId)
+      logger.info("Mobile client not bound — issuing reduced email-binding token")
       builder.accessToken?.exp((Time.currentTime() + EMAIL_BINDING_TOKEN_TTL_SECONDS).toLong())
     }
     return builder
@@ -163,10 +165,10 @@ class ZetaGuardAuthorizationCodeGrantType(private val opaConfig: OPAConfig = OPA
       try {
         EmailOTPMailer.send(session, storedEmail, otp)
       } catch (e: EmailException) {
-        logger.errorf(e, "Failed to send email-binding OTP for client »%s«", client.clientId)
+        logger.errorf("Failed to send email-binding OTP: %s", e.javaClass.simpleName)
         throw ErrorResponseException("email_send_failed", "Failed to send verification email", Response.Status.INTERNAL_SERVER_ERROR)
       }
-      logger.infof("Email-binding OTP (verify_otp) issued for client »%s«", client.clientId)
+      logger.info("Email-binding OTP (verify_otp) issued")
       binding.clientData.registrationStatus = ClientRegistrationStatus.OTP_PENDING
       response.otherClaims[RESPONSE_MEMBER_BINDING_MODE] = BINDING_MODE_VERIFY_OTP
       response.otherClaims[RESPONSE_MEMBER_EMAIL_HINT] = storedEmail.maskEmail()
@@ -176,15 +178,15 @@ class ZetaGuardAuthorizationCodeGrantType(private val opaConfig: OPAConfig = OPA
   private fun bindingScopesFor(user: UserModel): Set<String> =
       if (user.verifiedEmail() == null) EMAIL_BINDING_SCOPE_NAMES else setOf(SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION)
 
-  private fun resolveIssuance(): Issuance {
+  private fun resolveIssuance(clientData: ZetaGuardClientData?): Issuance {
     if (realm.name != ZETA_REALM || !OidcFlowSettings.isEnabled()) {
       return Issuance.Passthrough
     }
 
-    val clientData = ZetaGuardDataService(DefaultEMCreator(session)).findClientData(client.clientId)
     if (clientData?.clientAuthMethod != ClientAuthMethod.SEK_IDP) {
       return Issuance.Passthrough
     }
+
     return if (clientData.registrationStatus == ClientRegistrationStatus.CONFIRMED) Issuance.Full(clientData)
     else Issuance.EmailConfirmationRequired(clientData)
   }

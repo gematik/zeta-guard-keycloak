@@ -87,7 +87,7 @@ class RevocationProvider(private val session: KeycloakSession) : RealmResourcePr
     BlockStore.of(session).put(block)
     revokeSession(sid)
 
-    log.infof("revoked session %s until %d", sid, until)
+    log.infof("revoked session until %d", until)
     return Response.noContent().build()
   }
 

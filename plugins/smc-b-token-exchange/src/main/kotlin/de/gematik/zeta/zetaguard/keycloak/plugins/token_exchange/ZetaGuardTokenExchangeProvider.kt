@@ -39,7 +39,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.Attestation
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.toOpaDeviceInfo
 import de.gematik.zeta.zetaguard.keycloak.commons.secondsToLocalDateTime
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_STATEMENT_DATA
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_LAST_CLIENT_IP
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_SMCB_CONTEXT
 import de.gematik.zeta.zetaguard.keycloak.commons.server.CLAIM_CLIENT_KEY
 import de.gematik.zeta.zetaguard.keycloak.commons.server.CLAIM_CLIENT_STATEMENT
@@ -455,12 +454,13 @@ open class ZetaGuardTokenExchangeProvider internal constructor(
         val grantType = formParams.getFirst(OAuth2Constants.GRANT_TYPE)
         val scopes = formParams.getFirst(OAuth2Constants.SCOPE).toScopes().toList()
         val audiences = resolveAudiences(formParams)
+        val clientData = dataService.findClientData(client.clientId) ?: throw RuntimeException("Could not find client data for ${client.clientId}«")
 
         context.opaAudiences = audiences
         context.opaScopes = scopes
 
         val ipAddress = context.clientIP
-        context.previousIpAddress = client.attributes[ATTRIBUTE_LAST_CLIENT_IP] ?: "Unknown"
+        context.previousIpAddress = clientData.clientIP ?: "Unknown"
 
         context.authenticationMethodsReferences =
             listOf(AMR_TELEMATIK_SMCB) + (formParams[OAuth2Constants.AUTHENTICATOR_METHOD_REFERENCE] ?: emptyList())
@@ -469,8 +469,6 @@ open class ZetaGuardTokenExchangeProvider internal constructor(
         val userIdentifier = context.telematikID
         val userProfessionOid = context.professionOID
         val clientModel = context().client
-        val clientId = clientModel.clientId
-        val clientData = dataService.findClientData(clientId) ?: throw RuntimeException("Could not find client data for ${clientId}«")
         val clientProductID = context.clientStatementData.posture.productId
         val clientProductVersion = context.clientStatementData.posture.productVersion
 
@@ -573,7 +571,7 @@ open class ZetaGuardTokenExchangeProvider internal constructor(
     clientData.updateFrom(context.clientStatementData)
     context.opaInput?.let(clientData::storeSessionData)
 
-    clientModel.setAttribute(ATTRIBUTE_LAST_CLIENT_IP, context.clientIP)
+    clientData.clientIP = context.clientIP
 
     SecurityEventLogger.logTokenExchanged(
         clientId = clientModel.clientId,

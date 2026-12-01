@@ -27,7 +27,7 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAttestationState
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAuthMethod
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientRegistrationStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.server.MediaTypes
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCodes
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCode
 import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
@@ -94,7 +94,7 @@ class EmailChangeResourceTest :
 
         response.status shouldBe 401
         response.mediaType.toString() shouldBe MediaTypes.PROBLEM_JSON
-        response.entityMap()["code"] shouldBe ProblemCodes.UNAUTHORIZED
+        response.entityMap()["code"] shouldBe ProblemCode.UNAUTHORIZED.value
         verify(exactly = 0) { anyConstructed<EmailChangeHandler>().handle(any(), any()) }
       }
 
@@ -102,14 +102,14 @@ class EmailChangeResourceTest :
         val response = EmailChangeResource(session).changeEmail("garbage", EmailChangeRequest())
 
         response.status shouldBe 401
-        response.entityMap()["code"] shouldBe ProblemCodes.UNAUTHORIZED
+        response.entityMap()["code"] shouldBe ProblemCode.UNAUTHORIZED.value
       }
 
       "client data whose client_id is not a registered client is rejected with 401 unauthorized" {
         val response = EmailChangeResource(session).changeEmail(clientData("nobody"), EmailChangeRequest())
 
         response.status shouldBe 401
-        response.entityMap()["code"] shouldBe ProblemCodes.UNAUTHORIZED
+        response.entityMap()["code"] shouldBe ProblemCode.UNAUTHORIZED.value
         verify(exactly = 0) { anyConstructed<EmailChangeHandler>().handle(any(), any()) }
       }
 

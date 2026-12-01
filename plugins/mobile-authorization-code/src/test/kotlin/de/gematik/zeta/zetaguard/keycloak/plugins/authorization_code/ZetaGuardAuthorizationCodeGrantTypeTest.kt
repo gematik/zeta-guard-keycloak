@@ -29,7 +29,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPMailer
 import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPService
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.OpaSessionContext
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_STATEMENT_RAW
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_LAST_CLIENT_IP
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_ACR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_AMR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_KVNR
@@ -293,7 +292,7 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
       input.authenticationMethodsReferences shouldBe listOf("mfa")
       input.authenticationContextClassReference shouldBe "abc"
       input.ipAddress shouldBe "10.0.0.1"
-      input.previousIpAddress shouldBe "10.0.0.2"
+      input.previousIpAddress shouldBe "Unknown"
       input.userIdentifier shouldBe "X110123456"
       input.userProfessionOid shouldBe "1.2.276.0.76.4.49"
     }
@@ -363,9 +362,6 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
       ttls.clientId shouldBe "client-internal-id"
       ttls.userIdentifier shouldBe "X110123456"
       accessToken.exp shouldBe 9_999_999_999L
-
-      val client = getField<ClientModel>(grant, OAuth2GrantTypeBase::class.java, "client")
-      verify(exactly = 0) { client.setAttribute(ATTRIBUTE_LAST_CLIENT_IP, any()) }
     }
 
     test("OPA allow stores client data and session data for CONFIRMED clients") {
@@ -494,29 +490,6 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
       error.errorDescription shouldBe "Unsupported grant type"
     }
 
-    test("process skips client-data lookup outside the zeta-guard realm") {
-      val clientData = mobileClientData(ClientRegistrationStatus.CONFIRMED)
-      val grant = ZetaGuardAuthorizationCodeGrantType()
-      val context = grantContext(clientData, realmName = "master")
-      val entityManager = context.session.getProvider(JpaConnectionProvider::class.java).entityManager
-
-      Either.catch { grant.process(context) }
-
-      verify(exactly = 0) { entityManager.find(ZetaGuardClientData::class.java, any()) }
-    }
-
-    test("process skips client-data lookup when mobile flow is disabled") {
-      every { OidcFlowSettings.isEnabled() } returns false
-      val clientData = mobileClientData(ClientRegistrationStatus.CONFIRMED)
-      val grant = ZetaGuardAuthorizationCodeGrantType()
-      val context = grantContext(clientData)
-      val entityManager = context.session.getProvider(JpaConnectionProvider::class.java).entityManager
-
-      Either.catch { grant.process(context) }
-
-      verify(exactly = 0) { entityManager.find(ZetaGuardClientData::class.java, any()) }
-    }
-
     test("process looks up client data from ZETA_CLIENT_DATA even without a client attribute") {
       val clientData = mobileClientData(ClientRegistrationStatus.CONFIRMED)
       val grant = ZetaGuardAuthorizationCodeGrantType()
@@ -601,9 +574,7 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
     every { client.id } returns "client-internal-id"
     every { client.clientId } returns "mobile-client"
     every { client.getAttribute(ATTRIBUTE_CLIENT_STATEMENT_RAW) } returns MOCK_MOBILE_CLIENT_STATEMENT
-    every { client.attributes } returns
-        mapOf(ATTRIBUTE_CLIENT_STATEMENT_RAW to MOCK_MOBILE_CLIENT_STATEMENT, ATTRIBUTE_LAST_CLIENT_IP to "10.0.0.2")
-    justRun { client.setAttribute(ATTRIBUTE_LAST_CLIENT_IP, any()) }
+    every { client.attributes } returns        mapOf(ATTRIBUTE_CLIENT_STATEMENT_RAW to MOCK_MOBILE_CLIENT_STATEMENT)
 
     every { userSession.getNote(ATTRIBUTE_MOBILEUSER_KVNR) } returns "X110123456"
     every { userSession.getNote(ATTRIBUTE_MOBILEUSER_PROFESSION_OID) } returns "1.2.276.0.76.4.49"

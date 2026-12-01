@@ -25,52 +25,55 @@ package de.gematik.zeta.zetaguard.keycloak.commons.server
 
 import de.gematik.zeta.zetaguard.keycloak.commons.server.CapecAttackMechanics.AUTHENTICATION_BYPASS
 import de.gematik.zeta.zetaguard.keycloak.commons.server.opentelemetry.AttackDetectionAttributes
+import de.gematik.zeta.zetaguard.keycloak.commons.server.opentelemetry.SecurityTelemetry
 import de.gematik.zeta.zetaguard.keycloak.commons.server.opentelemetry.UserAttributes
+import io.opentelemetry.api.common.Attributes
+import io.opentelemetry.api.logs.Severity
 import io.opentelemetry.semconv.ServerAttributes
 import java.time.ZoneId
-import org.jboss.logging.Logger
 import org.keycloak.models.KeycloakSession
 
 enum class CapecAttackMechanics(val id: Int, val attackName: String) {
   AUTHENTICATION_BYPASS(115, "Authentication Bypass")
 }
 
-private const val ATTACK_DETECTION_CAPEC_ID = "attackDetection.capecId"
-private const val ATTACK_DETECTION_CAPEC_NAME = "attackDetection.capecName"
-private const val ATTACK_DETECTION_DETAIL = "attackDetection.detail"
-private const val ATTACK_DETECTION_ORIGIN = "attackDetection.origin"
-private const val ATTACK_DETECTION_CLIENT_IP = "attackDetection.clientIP"
+const val ATTACK_TRACER = "zetaguard.attackDetection"
 
-private const val ATTACK_TRACER = "zetaguard.attackDetection"
-
+/**
+ * Logs suspected attacks. They are emitted as OpenTelemetry log records only (instrumentation scope [ATTACK_TRACER]) and
+ * never appear in the console log.
+ *
+ * @see [SecurityTelemetry]
+ */
 object AttackDetectionLogger {
-  private val logger = Logger.getLogger(AttackDetectionLogger::class.java)
-
-  fun warn(attack: CapecAttackMechanics, message: String, cause: Any?, clientIP: String, userRole: UserRole) = logger.warn(
-      message = "Possible attack detected",
-      attributes = mapOf(
-          ATTACK_DETECTION_CAPEC_ID to attack.id,
-          ATTACK_DETECTION_CAPEC_NAME to attack.attackName,
-          ATTACK_DETECTION_DETAIL to message,
-          ATTACK_DETECTION_ORIGIN to (cause ?: "no details available"),
-          ATTACK_DETECTION_CLIENT_IP to clientIP,
-          USER_ROLES to userRole.toLoggableString(),
-      ),
+  fun report(attack: CapecAttackMechanics, message: String, cause: Any?, clientIP: String, userRole: UserRole) = SecurityTelemetry.emit(
+      scope = ATTACK_TRACER,
+      severity = Severity.WARN,
+      body = "Possible attack detected",
+      attributes = Attributes.builder()
+          .put(AttackDetectionAttributes.CAPEC_ID, attack.id.toLong())
+          .put(AttackDetectionAttributes.CAPEC_NAME, attack.attackName)
+          .put(AttackDetectionAttributes.DETAIL, message)
+          .put(AttackDetectionAttributes.ORIGIN, cause?.toString() ?: "no details available")
+          .put(AttackDetectionAttributes.CLIENT_IP, clientIP)
+          .put(UserAttributes.ROLES, userRole.toLoggableString())
+          .build(),
+      eventName = SecurityEvent.ATTACK_DETECTED.eventName,
   )
 }
 
 fun KeycloakSession.reportAuthenticationBypassAttack(cause: Throwable, clientIP: String, userRole: UserRole = UserRole.Unbekannt) {
   val message = cause.message ?: "unknown"
-  val cause = cause.stackTrace[0]
+  val cause = cause.stackTrace.firstOrNull()
 
-  AttackDetectionLogger.warn(AUTHENTICATION_BYPASS, message, cause, clientIP, userRole)
+  AttackDetectionLogger.report(AUTHENTICATION_BYPASS, message, cause, clientIP, userRole)
   reportAttack(AUTHENTICATION_BYPASS, message, clientIP, userRole)
 }
 
 fun KeycloakSession.reportAuthenticationBypassAttack(cause: KeycloakError, clientIP: String, userRole: UserRole = UserRole.Unbekannt) {
   val message = cause.errorDescription
 
-  AttackDetectionLogger.warn(AUTHENTICATION_BYPASS, message, cause, clientIP, userRole)
+  AttackDetectionLogger.report(AUTHENTICATION_BYPASS, message, cause, clientIP, userRole)
   reportAttack(AUTHENTICATION_BYPASS, message, clientIP, userRole)
 }
 

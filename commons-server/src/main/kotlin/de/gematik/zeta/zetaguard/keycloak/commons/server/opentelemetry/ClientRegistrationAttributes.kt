@@ -21,12 +21,15 @@
  * For additional notes and disclaimer from gematik and in case of changes by gematik find details in the "Readme" file.
  * #L%
  */
-package de.gematik.zeta.zetaguard.keycloak.plugins.hsm.tokensigning
+package de.gematik.zeta.zetaguard.keycloak.commons.server.opentelemetry
+
+import io.opentelemetry.api.common.AttributeKey
 
 /**
- * Signals that HSM-backed token signing is required but no active HSM key is usable for the requested algorithm.
- *
- * Allowed to propagate out of [HsmTokenSigningKeyProviderFactory.createFallbackKeys] so Keycloak returns a 5xx to the client instead of inventing a
- * software signing key. The gematik/BSI contract for this deployment forbids any software fallback for the realm signing key.
+ * Type-safe OpenTelemetry attribute keys for client registration reporting
  */
-class HsmUnavailableException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+object ClientRegistrationAttributes {
+  val CLIENT_OS_NAME: AttributeKey<String> = AttributeKey.stringKey("client_registration.client.os.name")
+  val DATETIME: AttributeKey<Long> = AttributeKey.longKey("client_registration.datetime")
+  val RESULT: AttributeKey<String> = AttributeKey.stringKey("client_registration.result")
+}

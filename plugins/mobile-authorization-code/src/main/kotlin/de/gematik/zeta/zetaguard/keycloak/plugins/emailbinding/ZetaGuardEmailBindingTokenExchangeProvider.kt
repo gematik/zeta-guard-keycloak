@@ -28,8 +28,8 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientRegistrationStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.server.OidcFlowSettings
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION
+import de.gematik.zeta.zetaguard.keycloak.commons.server.clientIP
 import de.gematik.zeta.zetaguard.keycloak.commons.server.isSuccessStatus
-import de.gematik.zeta.zetaguard.keycloak.commons.server.rememberLastClientIp
 import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
 import de.gematik.zeta.zetaguard.keycloak.plugins.ZetaGuardTokenManager
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
@@ -180,17 +180,18 @@ class ZetaGuardEmailBindingTokenExchangeProvider(private val opaConfig: OPAConfi
         )
 
     logger.infof(
-        "Email-binding token exchange for bound mobile client »%s« → issuing full tokens (scope »%s«)",
-        client.clientId,
+        "Email-binding token exchange for a bound mobile client → issuing full tokens (scope »%s«)",
         restoredScopeParam)
 
     clientData.lastAccess = currentTime()
 
 
     val response = exchangeClientToClient(tokenUser, tokenSession, token, true)
+
     if (response.isSuccessStatus()) {
-      rememberLastClientIp(session, client)
+      clientData.clientIP = session.clientIP
     }
+
     return response
   }
 

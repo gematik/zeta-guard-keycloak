@@ -42,10 +42,6 @@ val KeycloakSession.serverHost: String get() = context.authServerUrl.host
 val KeycloakSession.clientIP: String?
   get() = Either.catch { resolveClientIP(context.connection?.remoteAddr) { context.requestHeaders?.getHeaderString(it) } }.getOrNull()
 
-fun rememberLastClientIp(session: KeycloakSession, client: ClientModel) {
-  session.clientIP?.let { client.setAttribute(ATTRIBUTE_LAST_CLIENT_IP, it) }
-}
-
 /**
  * Allow the access token mapper to issue KVNR claims to [client] within the current request.
  *
