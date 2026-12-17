@@ -83,14 +83,14 @@ services:
       SPREE_SHUTDOWN_ON_ERROR: true
       SPREE_ENCRYPTED_REALM: "zeta-guard"
       SPREE_BOOTSTRAP_INTERVAL: "PT30S"
-    env_file:
-      - ../conf/spree-keychain.env
+      SPREE_KEYCHAIN_FILE: /opt/keycloak/conf/vaudb/spree-keychain-1.env
     ports:
       - "127.0.0.1:18080:8080" # api port
       - "19000:9000" # mgmt
     networks:
       - zeta-guard
     volumes:
+      - ../conf/vaudb:/opt/keycloak/conf/vaudb
       - ../smcb-certificates.p12:/opt/keycloak/conf/smcb-certificates.p12
       - ../smcb-certificates-meta.json:/opt/keycloak/conf/smcb-certificates-meta.json
       - ../tpm-certificates.p12:/opt/keycloak/conf/tpm-certificates.p12

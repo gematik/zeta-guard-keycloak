@@ -87,7 +87,7 @@ abstract class AbstractAdminEventLoggerTest : FunSpec() {
 
     afterTest {
       if (entityManager.isOpen) {
-        entityManager.createNativeQuery("TRUNCATE TABLE admin_event_log").executeUpdate()
+        entityManager.createNativeQuery("TRUNCATE TABLE ADMIN_EVENT_LOG").executeUpdate()
         entityManager.transaction.commit()
         entityManager.close()
       }

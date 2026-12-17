@@ -515,7 +515,7 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
     val token =
         AccessToken().apply {
           this.scope = scope
-          issuedFor = "mobile-client"
+          issuedFor("mobile-client")
           exp(now + 300)
           iat(now)
         }
@@ -524,7 +524,7 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
 
   private fun accessToken(issuedFor: String, scope: String, boundThumbprint: String? = CLIENT_KEY_THUMBPRINT): AccessToken =
       AccessToken().apply {
-        this.issuedFor = issuedFor
+        issuedFor(issuedFor)
         this.scope = scope
         this.sessionId = "session-1"
         boundThumbprint?.let { confirmation = AccessToken.Confirmation().apply { keyThumbprint = it } }

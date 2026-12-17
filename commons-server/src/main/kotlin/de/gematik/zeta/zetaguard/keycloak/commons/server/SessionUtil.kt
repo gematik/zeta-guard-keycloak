@@ -39,7 +39,7 @@ val KeycloakSession.tracingProvider: TracingProvider
 val KeycloakSession.serverHost: String get() = context.authServerUrl.host
 
 val KeycloakSession.clientIP: String?
-  get() = runCatching { resolveClientIP(context.connection?.remoteAddr) { context.requestHeaders?.getHeaderString(it) } }.getOrNull()
+  get() = runCatching { resolveClientIP(context.connection?.remoteAddr) { context.httpRequest.httpHeaders?.getHeaderString(it) } }.getOrNull()
 
 fun rememberLastClientIp(session: KeycloakSession, client: ClientModel) {
   session.clientIP?.let { client.setAttribute(ATTRIBUTE_LAST_CLIENT_IP, it) }

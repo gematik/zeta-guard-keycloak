@@ -2,6 +2,43 @@
 
 # Release Notes ZETA PDP
 
+## Release 1.3.7
+
+### Breaking Changes
+
+- The database has to be dropped and recreated before the upgrade, there is no migration path. With PostgreSQL:
+  ```sql
+  DROP SCHEMA public CASCADE;
+  CREATE SCHEMA public AUTHORIZATION "zeta-guard";
+  ```
+  Afterwards the realm has to be configured again with Terraform.
+
+### changed:
+
+- Upgrade to Keycloak 26.8.3
+- The Spree Integrity Provider (SIP) has been updated to 2.0.13. This includes adaptions to KC 26.8.3 and more protected resources
+- SekIDP federation trust: Auth Server now only accepts an `idp_iss` the Federation Master lists as a
+  sectoral identity provider, and only in that role. The issuer must appear in the Federation Master's signed
+  IdP list, and its entity statement must describe an IDP. In particular, it must state the IDP role, and be
+  self-signed with the keys that the FM vouches for. If any of these requirements are not met, the Guard rejects
+  the issuer.
+- Loading the truststores (TPM, SMC-B, OCSP) no longer runs BouncyCastle's Miller-Rabin primality test over the
+  RSA modulus of every certificate. BouncyCastle's PKCS12 implementation derives a subject key identifier for
+  each entry, which triggered that test once per certificate — the dominant cost when loading the TPM truststore
+  with its ~2000 certificates, and it blocked readiness at startup. The check is switched off only for the thread
+  performing the load and only for this provisioning material; certificates supplied by clients are still
+  validated in full. As a side effect the load no longer draws roughly 360 bytes of randomness per certificate
+  from the configured `securerandom.source`
+- The SAML login protocol is disabled in the Keycloak image (`KC_SPI_LOGIN_PROTOCOL__SAML__ENABLED=false`), so
+  `/realms/{realm}/protocol/saml` returns 404. ZETA does not use SAML; the endpoint parsed unauthenticated SAML
+  documents and allowed an anonymous denial of service.
+
+## Release 1.3.6
+
+## changed:
+
+- BouncyCastle dependencies for Keycloak bumped to version 1.87 via override of Jar-Files in the OCI image
+
 ## Release 1.3.5
 
 ### changed:

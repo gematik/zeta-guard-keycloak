@@ -68,7 +68,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.tracingProvider
 import de.gematik.zeta.zetaguard.keycloak.commons.server.validateCertificateChain
 import de.gematik.zeta.zetaguard.keycloak.commons.server.validateCertificateSignature
 import de.gematik.zeta.zetaguard.keycloak.commons.toAccessToken
-import de.gematik.zeta.zetaguard.keycloak.plugins.ZetaGuardTokenManager
 import de.gematik.zeta.zetaguard.keycloak.plugins.checkPostureType
 import de.gematik.zeta.zetaguard.keycloak.plugins.checkPostureTypeMatchesPlatform
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientDisabled
@@ -183,8 +182,6 @@ open class ZetaGuardTokenExchangeProvider internal constructor(
    * point.
    */
   override fun tokenExchange(): Response {
-    // Override value, in order to implement org.keycloak.protocol.oidc.mappers.OIDCRefreshTokenMapper feature
-    tokenManager = ZetaGuardTokenManager()
     tagRequestSpan()
 
     return checkIntegrityProvider(ZetaGuardTokenExchangeContext(this))
@@ -233,13 +230,6 @@ open class ZetaGuardTokenExchangeProvider internal constructor(
 
     return true
   }
-
-  /**
-   * We refer to the new token exchange standard implementation
-   *
-   * @see [org.keycloak.broker.oidc.AbstractOAuth2IdentityProvider.exchangeExternal]
-   */
-  override fun getVersion(): Int = 2
 
   override fun getTargetAudienceClients(): List<ClientModel> = emptyList()
 

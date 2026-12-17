@@ -29,52 +29,48 @@ import de.gematik.zeta.zetaguard.keycloak.commons.opa.OpaSessionContext
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.opaTtlDurations
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_LAST_CLIENT_IP
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILE_OPA_CONTEXT
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_REQUESTED_SCOPES
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_SMCB_CONTEXT
-import de.gematik.zeta.zetaguard.keycloak.commons.server.OPA_HTTP_CLIENT_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.server.CLAIM_PRODUCT_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.server.CLAIM_PRODUCT_VERSION
 import de.gematik.zeta.zetaguard.keycloak.commons.server.CLAIM_PROFESSION_OID
+import de.gematik.zeta.zetaguard.keycloak.commons.server.OPA_HTTP_CLIENT_ID
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ZETA_REALM
 import de.gematik.zeta.zetaguard.keycloak.commons.server.clientIP
 import de.gematik.zeta.zetaguard.keycloak.commons.server.isSuccessStatus
-import de.gematik.zeta.zetaguard.keycloak.commons.server.permitMobileIssuance
+import de.gematik.zeta.zetaguard.keycloak.commons.server.logger
 import de.gematik.zeta.zetaguard.keycloak.commons.server.lookupHttpClient
+import de.gematik.zeta.zetaguard.keycloak.commons.server.permitMobileIssuance
 import de.gematik.zeta.zetaguard.keycloak.commons.server.rememberLastClientIp
 import de.gematik.zeta.zetaguard.keycloak.commons.smcb.ZetaGuardTokenExchangeData
-import de.gematik.zeta.zetaguard.keycloak.plugins.ZetaGuardTokenManager
-import de.gematik.zeta.zetaguard.keycloak.plugins.logger
 import de.gematik.zeta.zetaguard.keycloak.plugins.mapToCorsException
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OPAConfig
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OpaGateEnforcer
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OpaGateInput
 import jakarta.ws.rs.core.Response
+import jakarta.ws.rs.core.Response.Status.BAD_REQUEST
 import org.keycloak.OAuth2Constants
+import org.keycloak.OAuthErrorException
+import org.keycloak.OAuthErrorException.INVALID_REQUEST
+import org.keycloak.events.Details
+import org.keycloak.events.Errors
 import org.keycloak.models.UserSessionModel
 import org.keycloak.protocol.oidc.grants.OAuth2GrantType
 import org.keycloak.protocol.oidc.grants.RefreshTokenGrantType
 import org.keycloak.representations.RefreshToken
+import org.keycloak.services.CorsErrorResponseException
 
 class ZetaGuardRefreshTokenGrantType(private val opaConfig: OPAConfig = OPAConfig()) : RefreshTokenGrantType() {
-  override fun setContext(context: OAuth2GrantType.Context) {
-    super.setContext(context)
-    // Override value, in order to implement org.keycloak.protocol.oidc.mappers.OIDCRefreshTokenMapper feature
-    // and to use ZetaGuardRefreshToken
-    tokenManager = ZetaGuardTokenManager()
-  }
-
   override fun process(context: OAuth2GrantType.Context): Response {
+    if (context.client.realm.name != ZETA_REALM) { // Short-circuit for clients like admin-cli@master realm
+      return super.process(context)
+    }
+
     setContext(context)
 
-    val encodedRefreshToken = formParams.getFirst(OAuth2Constants.REFRESH_TOKEN) ?: return super.process(context)
+    session.setAttribute(ATTRIBUTE_REQUESTED_SCOPES, getRequestedScopes())
 
-    // Pre-validate so OPA sees verified claims; defer to super on any failure so it emits the canonical CORS error.
-    val refreshToken =
-        try {
-          tokenManager.verifyRefreshToken(session, realm, client, request, encodedRefreshToken, true)
-        } catch (e: Throwable) {
-          logger.debugf(e, "refresh-token pre-validation failed, deferring to upstream grant")
-          return super.process(context)
-        }
-
+    val refreshToken = refreshToken()
     // Skip OPA for non-SMC-B/mobile clients sessions (e.g. master/admin-cli).
     val userSession = refreshToken.sessionId?.let { session.sessions().getUserSession(realm, it) } ?: return super.process(context)
     val replay = refreshOpaReplay(userSession) ?: return super.process(context)
@@ -101,6 +97,23 @@ class ZetaGuardRefreshTokenGrantType(private val opaConfig: OPAConfig = OPAConfi
 
       is OpaGateEnforcer.Outcome.Deny -> throw mapToCorsException(outcome.error, cors, event)
       is OpaGateEnforcer.Outcome.Error -> throw mapToCorsException(outcome.error, cors, event)
+    }
+  }
+
+  private fun refreshToken(): RefreshToken {
+    val encodedRefreshToken = formParams.getFirst(OAuth2Constants.REFRESH_TOKEN) ?: throw CorsErrorResponseException(
+        cors, INVALID_REQUEST, "No refresh token", BAD_REQUEST
+    )
+
+    return try {
+      tokenManager.verifyRefreshToken(session, realm, client, request, encodedRefreshToken, true)
+    } catch (e: OAuthErrorException) {
+      event.detail(Details.REASON, e.getDescription())
+      event.error(Errors.INVALID_TOKEN)
+      throw CorsErrorResponseException(cors, e.getError(), e.getDescription(), BAD_REQUEST)
+    } catch (e: Throwable) {
+      logger.error("Error while processing refresh token", e)
+      throw CorsErrorResponseException(cors, INVALID_REQUEST, "Error while processing refresh token", BAD_REQUEST)
     }
   }
 
