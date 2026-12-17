@@ -21,7 +21,7 @@
  * For additional notes and disclaimer from gematik and in case of changes by gematik find details in the "Readme" file.
  * #L%
  */
-package de.gematik.zeta.zetaguard.keycloak.commons.email
+package de.gematik.zeta.zetaguard.keycloak.plugins.email
 
 import org.jboss.logging.Logger
 import org.keycloak.email.EmailException
@@ -38,7 +38,6 @@ import org.keycloak.models.KeycloakSession
 object EmailChangeNotifier {
   private val logger: Logger = Logger.getLogger(EmailChangeNotifier::class.java)
 
-
   fun notifyOldAddress(session: KeycloakSession, oldEmail: String) {
     val subject = "Ihre E-Mail-Adresse wurde geändert"
     val textBody =
@@ -48,7 +47,8 @@ object EmailChangeNotifier {
         "<p>Die mit Ihrer Identität verknüpfte E-Mail-Adresse wurde geändert.</p>" +
             "<p><strong>Falls Sie diese Änderung nicht veranlasst haben, wenden Sie sich bitte umgehend an den Support Ihres Anbieters.</strong></p>"
     try {
-      session.getProvider(EmailSenderProvider::class.java).send(session.context.realm.smtpConfig, oldEmail, subject, textBody, htmlBody)
+      val provider = session.getProvider(EmailSenderProvider::class.java)
+      provider.send(session.context.realm.smtpConfig, oldEmail, subject, textBody, htmlBody)
     } catch (e: EmailException) {
       logger.errorf(e, "Failed to notify the previous address about an identity email change (A_25750)")
     }

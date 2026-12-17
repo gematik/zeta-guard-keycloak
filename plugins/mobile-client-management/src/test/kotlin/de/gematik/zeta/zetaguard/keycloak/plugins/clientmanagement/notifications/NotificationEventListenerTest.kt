@@ -23,12 +23,12 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement.notifications
 
-import de.gematik.zeta.zetaguard.keycloak.commons.email.ClientNotifier
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailChangeNotifier
 import de.gematik.zeta.zetaguard.keycloak.commons.events.ClientRemovalReason
 import de.gematik.zeta.zetaguard.keycloak.commons.events.DETAIL_ZETA_EVENT
 import de.gematik.zeta.zetaguard.keycloak.commons.events.DETAIL_ZETA_TARGET_CLIENT_NAME
 import de.gematik.zeta.zetaguard.keycloak.commons.events.ZetaEvent
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.ClientNotifier
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.EmailChangeNotifier
 import io.kotest.core.spec.style.StringSpec
 import io.mockk.every
 import io.mockk.justRun

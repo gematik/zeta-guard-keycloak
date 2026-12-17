@@ -29,8 +29,7 @@ import de.gematik.zeta.zetaguard.keycloak.commons.KeycloakWebClient
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ENV_GENESIS_HASH
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ENV_HASHING_PEPPER
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ENV_OIDC_FLOW_ENABLED
-import de.gematik.zeta.zetaguard.keycloak.commons.server.HASHING_PEPPER
-import de.gematik.zeta.zetaguard.keycloak.plugins.adminevents.storage.AdminEventLogStorageService.Companion.GENESIS_HASH
+import de.gematik.zeta.zetaguard.keycloak.commons.server.OPENID_FEDERATION_PATH
 import java.io.File
 import java.time.Duration
 import kotlin.system.exitProcess
@@ -58,8 +57,8 @@ object Docker {
 
   private val docker: ComposeContainer =
       ComposeContainer(composeFiles)
-          .withEnv(ENV_GENESIS_HASH, GENESIS_HASH)
-          .withEnv(ENV_HASHING_PEPPER, HASHING_PEPPER)
+          .withEnv(ENV_GENESIS_HASH, "4841c2142fef441daa6ee6c57db65c011935964b14e94a6c8f5ec0447b83526c")
+          .withEnv(ENV_HASHING_PEPPER, "085c1245-dc0d-4d39-95b4-97496bec6182")
           .withEnv(ENV_OIDC_FLOW_ENABLED, "true")
           .withLogConsumer("keycloak", Slf4jLogConsumer(log).withMdc("container", "keycloak"))
           .withLogConsumer("keycloak-db", Slf4jLogConsumer(log).withMdc("container", "keycloak-db"))
@@ -70,8 +69,8 @@ object Docker {
           .withExposedService("keycloak-db", 5432, Wait.forListeningPort())
           .withExposedService("keycloak-config-cli", 0, WaitForTerminationStrategy.withStartupTimeout(Duration.ofSeconds(240)))
           .withExposedService("mailpit", 8025, forHttp("/readyz").withStartupTimeout(STARTUP_TIMEOUT))
-          .withExposedService("gsi-fedmaster", 8083, forHttp("/.well-known/openid-federation").withStartupTimeout(STARTUP_TIMEOUT))
-          .withExposedService("gsi-server", 8085, forHttp("/.well-known/openid-federation").withStartupTimeout(STARTUP_TIMEOUT))
+          .withExposedService("gsi-fedmaster", 8083, forHttp("/.well-known/$OPENID_FEDERATION_PATH").withStartupTimeout(STARTUP_TIMEOUT))
+          .withExposedService("gsi-server", 8085, forHttp("/.well-known/$OPENID_FEDERATION_PATH").withStartupTimeout(STARTUP_TIMEOUT))
           .let { if (tracingEnabled) it.withExposedService("lgtm", 3200, forHttp("/ready").withStartupTimeout(STARTUP_TIMEOUT)) else it }
           .withRemoveVolumes(true)
           .withPull(true)

@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.4.xsd">
+
+    <changeSet id="1" author="Markus Dahm">
+        <!-- Table for ZetaGuardUserData -->
+        <createTable tableName="ZETA_USER_DATA">
+            <column name="ID" type="VARCHAR(255)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+
+            <column name="CREATED_AT" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="LAST_ACCESS" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <!-- Table for ZetaGuardClientData -->
+        <createTable tableName="ZETA_CLIENT_DATA">
+            <column name="ID" type="VARCHAR(255)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+
+            <column name="CREATED_AT" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="LAST_ACCESS" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="USER_ID" type="VARCHAR(255)">
+                <constraints nullable="true"
+                             foreignKeyName="FK_ZETA_CLIENT_USER"
+                             referencedTableName="ZETA_USER_DATA"
+                             referencedColumnNames="ID"/>
+            </column>
+
+            <column name="ATTESTATION_STATE" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="ATTESTATION_TYPE" type="VARCHAR(30)">
+                <constraints nullable="true"/>
+            </column>
+
+            <column name="CLIENT_IP" type="VARCHAR(255)"/>
+
+            <!-- Sek-IDP -->
+            <column name="CLIENT_AUTH_METHOD" type="VARCHAR(20)" defaultValue="SMC_B">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="CLIENT_REGISTRATION_STATUS" type="VARCHAR(32)"/>
+            <!-- Client data according to policy-engine-client-data.yaml (A_26585-02) and session data, i.e. the policy engine
+                 input of the last successful authentication (A_26586-01). -->
+            <column name="PLATFORM" type="VARCHAR(20)"/>
+            <column name="PRODUCT_ID" type="VARCHAR(255)"/>
+            <column name="PRODUCT_VERSION" type="VARCHAR(255)"/>
+            <column name="OS" type="VARCHAR(255)"/>
+            <column name="OS_VERSION" type="VARCHAR(255)"/>
+            <column name="DEVICE_MODEL" type="VARCHAR(255)"/>
+            <column name="ATTESTATION_TIMESTAMP" type="TIMESTAMP"/>
+            <column name="SESSION_DATA" type="CLOB"/>
+            <column name="SESSION_UPDATED_AT" type="TIMESTAMP"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="add-zeta-client-data-user-id-index" author="Paul Schyska">
+        <createIndex indexName="ZETA_CLIENT_DATA_USER_ID" tableName="ZETA_CLIENT_DATA">
+            <column name="USER_ID"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="add-zeta-client-data-state-last-access-index" author="Paul Schyska">
+        <createIndex indexName="ZETA_CLIENT_DATA_STATE_LAST_ACCESS" tableName="ZETA_CLIENT_DATA">
+            <column name="ATTESTATION_STATE"/>
+            <column name="LAST_ACCESS"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="add-zeta-client-data-last-access-index" author="Markus Dahm">
+        <createIndex indexName="ZETA_CLIENT_DATA_LAST_ACCESS" tableName="ZETA_CLIENT_DATA">
+            <column name="LAST_ACCESS"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="add-zeta-user-data-last-access-index" author="Markus Dahm">
+        <createIndex indexName="ZETA_USER_DATA_LAST_ACCESS" tableName="ZETA_USER_DATA">
+            <column name="LAST_ACCESS"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="add-zeta-client-data-auth-method-index" author="Markus Dahm">
+        <createIndex indexName="ZETA_CLIENT_DATA_CLEANUP" tableName="ZETA_CLIENT_DATA">
+            <column name="CLIENT_AUTH_METHOD"/>
+            <column name="ID"/>
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>

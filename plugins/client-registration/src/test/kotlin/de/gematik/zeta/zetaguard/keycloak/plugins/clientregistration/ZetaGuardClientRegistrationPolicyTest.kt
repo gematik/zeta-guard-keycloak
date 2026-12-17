@@ -23,11 +23,13 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration
 
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PLATFORM
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_ID
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_VERSION
 import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.AppleRegistrationRequest
 import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.TpmRegistrationRequest
 import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.ZetaGuardOIDCClientRequestRepresentation
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_REGISTRATION_DATA
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_STATEMENT_RAW
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAttestationState
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAuthMethod
 import de.gematik.zeta.zetaguard.keycloak.commons.server.IntegrityProviderService
@@ -39,9 +41,9 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.ZETA_MOBILE_BROWSER_FLO
 import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
 import de.gematik.zeta.zetaguard.keycloak.pkcs12.KeystoreService
 import de.gematik.zeta.zetaguard.keycloak.plugins.attestation.google.GoogleCertificateStatusService
-import de.gematik.zeta.zetaguard.keycloak.plugins.trust.TrustMaterial
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
 import de.gematik.zeta.zetaguard.keycloak.plugins.nonce.NonceFactory
+import de.gematik.zeta.zetaguard.keycloak.plugins.trust.TrustMaterial
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
@@ -83,7 +85,7 @@ class ZetaGuardClientRegistrationPolicyTest : FunSpec() {
             ATTRIBUTE_CLIENT_REGISTRATION_DATA,
             ZetaGuardOIDCClientRequestRepresentation::class.java
         )
-      } returns AppleRegistrationRequest()
+      } returns AppleRegistrationRequest().apply { productId = "jens" }
     }
 
     afterEach { unmockkObject(OidcFlowSettings) }
@@ -172,7 +174,9 @@ class ZetaGuardClientRegistrationPolicyTest : FunSpec() {
         clientData.attestationState shouldBe ClientAttestationState.VALID
 
         verify {
-          clientModel.setAttribute(ATTRIBUTE_CLIENT_STATEMENT_RAW, MOCK_MOBILE_CLIENT_STATEMENT)
+          clientModel.setAttribute(PROPERTY_PRODUCT_ID, "jens") // custom, see above
+          clientModel.setAttribute(PROPERTY_PLATFORM, "apple") // default
+          clientModel.setAttribute(PROPERTY_PRODUCT_VERSION, "0.1.0") // default
           clientModel.setAttribute(STANDARD_TOKEN_EXCHANGE_ENABLED, "true")
           clientModel.setAuthenticationFlowBindingOverride(AuthenticationFlowBindings.BROWSER_BINDING, "mobile-browser-flow-id")
           clientModel.addClientScope(emailBindingScope, false)

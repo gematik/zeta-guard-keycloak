@@ -31,7 +31,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.opentelemetry.SecurityT
 import de.gematik.zeta.zetaguard.keycloak.commons.server.safeGetenv
 import de.gematik.zeta.zetaguard.keycloak.commons.server.toDateTimePeriod
 import de.gematik.zeta.zetaguard.keycloak.commons.server.toDuration
-import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
 import de.gematik.zeta.zetaguard.keycloak.plugins.nonce.lookupNonceProviderFactory
 import de.gematik.zeta.zetaguard.keycloak.plugins.trust.TrustMaterialProvider
 import io.quarkus.arc.Arc
@@ -74,7 +73,7 @@ class ZetaGuardClientRegistrationPolicyFactory : ClientRegistrationPolicyFactory
         session,
         nonceProvider.nonceFactory,
         trustMaterial,
-        ZetaGuardDataService(DefaultEMCreator(session)), integrityProviderService
+        ZetaGuardDataService(session), integrityProviderService
     )
   }
 

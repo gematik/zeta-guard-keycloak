@@ -25,12 +25,14 @@ package de.gematik.zeta.zetaguard.keycloak.plugins.accesstoken
 
 import arrow.core.Either
 import de.gematik.zeta.zetaguard.keycloak.client_assertion.ClientStatementData
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PLATFORM
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_ID
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_VERSION
 import de.gematik.zeta.zetaguard.keycloak.commons.JsonUtil.toObject
 import de.gematik.zeta.zetaguard.keycloak.commons.expirationDate
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.OpaSessionContext
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ACCESSTOKEN_MAPPERPROVIDER_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_STATEMENT_DATA
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_STATEMENT_RAW
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_ACR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_BIRTHDATE
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_DISPLAY_NAME
@@ -81,7 +83,7 @@ private val logger: Logger = Logger.getLogger(ZetaGuardAccessTokenMapper::class.
  * Realm configuration in 12-create-zeta-guard-scope.sh
  */
 class ZetaGuardAccessTokenMapper :
-    AbstractOIDCProtocolMapper(), OIDCAccessTokenMapper, OIDCIDTokenMapper, OIDCRefreshTokenMapper, OIDCAccessTokenResponseMapper {
+  AbstractOIDCProtocolMapper(), OIDCAccessTokenMapper, OIDCIDTokenMapper, OIDCRefreshTokenMapper, OIDCAccessTokenResponseMapper {
   override fun getDisplayCategory() = TOKEN_MAPPER_CATEGORY
 
   override fun getDisplayType() = "\uD835\uDF75-Guard Access Token Mapper"
@@ -150,6 +152,7 @@ class ZetaGuardAccessTokenMapper :
   ) {
     val client = clientSessionCtx.clientSession.client
     val smcbContext = userSession.getNote(ATTRIBUTE_SMCB_CONTEXT)
+
     if (smcbContext != null) {
       val clientStatementString = userSession.getNote(ATTRIBUTE_CLIENT_STATEMENT_DATA) ?: error("Client statement data not found")
       val exchangeData = smcbContext.toObject<ZetaGuardTokenExchangeData>()
@@ -165,39 +168,38 @@ class ZetaGuardAccessTokenMapper :
       token.otherClaims[CLAIM_COMMON_NAME] = exchangeData.subjectCommonName
       exchangeData.subjectOrganisation?.let { token.otherClaims[CLAIM_ORGANIZATION_NAME] = it }
       token.otherClaims[CLAIM_IP_ADDRESS] = exchangeData.clientIP
-      return
+    } else {
+      if (!OidcFlowSettings.isEnabled()) {
+        error("SMC-B context not found")
+      }
+
+      // Every grant that reaches a SekIDP user session lands here, the PDP gate only runs in some of them.
+      // Hence issue KVNR claims only within a request that passed the gate for this very client.
+      if (!session.isMobileIssuancePermitted(client)) {
+        error("Mobile token issuance not permitted for the client")
+      }
+
+      val kvnr = userSession.getNote(ATTRIBUTE_MOBILEUSER_KVNR) ?: error("Mobile user KVNR not found")
+      token.subject(kvnr)
+      // A_26973-03: commonName is the insured person's display name; birthdate only when consented at the SekIDP.
+      token.otherClaims[CLAIM_COMMON_NAME] = userSession.getNote(ATTRIBUTE_MOBILEUSER_DISPLAY_NAME) ?: error("Mobile user display name not found")
+      userSession.getNote(ATTRIBUTE_MOBILEUSER_BIRTHDATE)?.let { token.birthdate = it }
+      userSession.getNote(ATTRIBUTE_MOBILEUSER_ACR)?.let { token.acr = it }
+      token.otherClaims[CLAIM_CLIENT_ID] = client.clientId
+      session.clientIP.let { token.otherClaims[CLAIM_IP_ADDRESS] = it }
+      userSession.getNote(ATTRIBUTE_MOBILEUSER_PROFESSION_OID)?.let { token.otherClaims[CLAIM_PROFESSION_OID] = it }
+      userSession.getNote(ATTRIBUTE_MOBILEUSER_ORGANIZATION)?.let { token.otherClaims[CLAIM_ORGANIZATION_NAME] = it }
+
+      token.setClientStatementClaims(client)
+
+      userSession.opaSessionContext()?.let { token.expirationDate(ttl(it.accessTokenTTL, it.refreshTokenTTL)) }
     }
-
-    if (!OidcFlowSettings.isEnabled()) {
-      error("SMC-B context not found")
-    }
-
-    // Every grant that reaches a SekIDP user session lands here, the PDP gate only runs in some of them.
-    // Hence issue KVNR claims only within a request that passed the gate for this very client.
-    if (!session.isMobileIssuancePermitted(client)) {
-      error("Mobile token issuance not permitted for the client")
-    }
-
-    val kvnr = userSession.getNote(ATTRIBUTE_MOBILEUSER_KVNR) ?: error("Mobile user KVNR not found")
-    token.subject(kvnr)
-    // A_26973-03: commonName is the insured person's display name; birthdate only when consented at the SekIDP.
-    token.otherClaims[CLAIM_COMMON_NAME] = userSession.getNote(ATTRIBUTE_MOBILEUSER_DISPLAY_NAME) ?: error("Mobile user display name not found")
-    userSession.getNote(ATTRIBUTE_MOBILEUSER_BIRTHDATE)?.let { token.birthdate = it }
-    userSession.getNote(ATTRIBUTE_MOBILEUSER_ACR)?.let { token.acr = it }
-    token.otherClaims[CLAIM_CLIENT_ID] = client.clientId
-    session.clientIP.let { token.otherClaims[CLAIM_IP_ADDRESS] = it }
-    userSession.getNote(ATTRIBUTE_MOBILEUSER_PROFESSION_OID)?.let { token.otherClaims[CLAIM_PROFESSION_OID] = it }
-    userSession.getNote(ATTRIBUTE_MOBILEUSER_ORGANIZATION)?.let { token.otherClaims[CLAIM_ORGANIZATION_NAME] = it }
-
-    client.clientStatement()?.let { token.setClientStatementClaims(it) }
-
-    userSession.opaSessionContext()?.let { token.expirationDate(ttl(it.accessTokenTTL, it.refreshTokenTTL)) }
   }
 
-  private fun IDToken.setClientStatementClaims(clientStatement: ClientStatementData) {
-    otherClaims[CLAIM_PRODUCT_ID] = clientStatement.posture.productId
-    otherClaims[CLAIM_PRODUCT_VERSION] = clientStatement.posture.productVersion
-    otherClaims[CLAIM_PLATFORM] = clientStatement.platform.value
+  private fun IDToken.setClientStatementClaims(client: ClientModel) {
+    otherClaims[CLAIM_PRODUCT_ID] = client.getAttribute(PROPERTY_PRODUCT_ID)!!
+    otherClaims[CLAIM_PRODUCT_VERSION] = client.getAttribute(PROPERTY_PRODUCT_VERSION)!!
+    otherClaims[CLAIM_PLATFORM] = client.getAttribute(PROPERTY_PLATFORM)!!
   }
 
   private fun UserSessionModel.opaSessionContext(): OpaSessionContext? {
@@ -205,14 +207,6 @@ class ZetaGuardAccessTokenMapper :
 
     return Either.catch { raw.toObject<OpaSessionContext>() }
         .onLeft { logger.warnf(it, "Failed to read OPA session context") }
-        .getOrNull()
-  }
-
-  private fun ClientModel.clientStatement(): ClientStatementData? {
-    val raw = getAttribute(ATTRIBUTE_CLIENT_STATEMENT_RAW) ?: return null
-
-    return Either.catch { raw.toObject<ClientStatementData>() }
-        .onLeft { logger.warnf(it, "Failed to read client statement") }
         .getOrNull()
   }
 }

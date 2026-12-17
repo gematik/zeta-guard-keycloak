@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.4.xsd">
+
+    <!-- CREATED_AT is part of the hash chain and must be read back exactly as written, with at least millisecond
+         precision. On PostgreSQL and H2 a timestamp without time zone depends on the JVM/session time zone when mapping
+         an Instant; MariaDB's TIMESTAMP is stored in UTC anyway and has no WITH TIME ZONE variant. -->
+    <property name="zeta.admin_event_log.timestamp" value="TIMESTAMP(6) WITH TIME ZONE" dbms="postgresql,h2"/>
+    <property name="zeta.admin_event_log.timestamp" value="TIMESTAMP(6)" dbms="mariadb"/>
+
+    <changeSet id="1" author="Markus Dahm">
+        <createTable tableName="ADMIN_EVENT_LOG">
+            <column name="ID" type="VARCHAR(36)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+
+            <column name="CREATED_AT" type="${zeta.admin_event_log.timestamp}">
+                <constraints nullable="false" unique="true"/>
+            </column>
+
+            <column name="EVENT_DATA" type="CLOB">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="PREVIOUS_HASH" type="VARCHAR(64)">
+                <constraints nullable="false" unique="true"/>
+            </column>
+
+            <column name="CURRENT_HASH" type="VARCHAR(64)">
+                <constraints nullable="false" unique="true"/>
+            </column>
+        </createTable>
+    </changeSet>
+</databaseChangeLog>

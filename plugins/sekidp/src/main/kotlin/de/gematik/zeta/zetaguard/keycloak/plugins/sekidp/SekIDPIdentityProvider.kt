@@ -38,6 +38,8 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_OR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_PROFESSION_OID
 import de.gematik.zeta.zetaguard.keycloak.commons.server.IntegrityProviderService
 import de.gematik.zeta.zetaguard.keycloak.commons.server.KeycloakError
+import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_PARAM_IDP_ISS
+import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_PARAM_OIDC_REDIRECT_URI
 import de.gematik.zeta.zetaguard.keycloak.commons.server.toBase64
 import de.gematik.zeta.zetaguard.keycloak.commons.server.toSpicyHash
 import de.gematik.zeta.zetaguard.keycloak.plugins.toWritableUser
@@ -102,13 +104,6 @@ private const val NOTE_BROKER_CODE_CHALLENGE_METHOD = "BROKER_CODE_CHALLENGE_MET
 // in preprocessFederatedIdentity to verify the ID token's nonce echo (A_29672). Since we override
 // createAuthorizationUrl, we store it ourselves.
 private const val NOTE_BROKER_NONCE = "BROKER_NONCE"
-
-private const val SEKIDP_PARAM_IDP_ISS = "idp_iss"
-
-/**
- * Where the SekIDP should redirect after authenticating the user.
- */
-private const val SEKIDP_PARAM_OIDC_REDIRECT_URI = "oidc_redirect_uri"
 
 /** The redirect_uri used for the inner flow; RFC 6749 requires the same value at the token request. */
 private const val NOTE_OIDC_REDIRECT_URI = "SEKIDP_OIDC_REDIRECT_URI"
@@ -267,11 +262,11 @@ class SekIDPIdentityProvider(
       idToken: JsonWebToken,
   ): BrokeredIdentityContext = either {
     val identity = super.extractIdentity(tokenResponse, accessToken, idToken)
-    val kvnr = idToken.otherClaims[CLAIM_TELEMATIK_KVNR] as? String ?: raise(SekIdpIdentityError.MissingKvnr.toIdentityBrokerException())
+    val kvnr = idToken.otherClaims[CLAIM_TELEMATIK_KVNR] as? String ?: raise(SekIdpIdentityError.MissingKvnr)
     val acr = (idToken.otherClaims[IDToken.ACR] as? String)?.takeIf { it.isNotBlank() }
-      ?: raise(SekIdpIdentityError.MissingAcr.toIdentityBrokerException())
+      ?: raise(SekIdpIdentityError.MissingAcr)
     val displayName = (idToken.otherClaims[CLAIM_TELEMATIK_DISPLAY_NAME] as? String)?.takeIf { it.isNotBlank() }
-      ?: raise(SekIdpIdentityError.MissingDisplayName.toIdentityBrokerException())
+      ?: raise(SekIdpIdentityError.MissingDisplayName)
     val username = kvnr.toSpicyHash()
 
     identity.username = username
@@ -292,7 +287,7 @@ class SekIDPIdentityProvider(
 
     identity
   }.fold(
-      ifLeft = { throw it },
+      ifLeft = { throw it.toIdentityBrokerException() },
       ifRight = { it }
   )
 
@@ -433,8 +428,15 @@ class SekIDPIdentityProvider(
       return delegate.getAndVerifyAuthenticationSession(encodedCode)
     }
 
+    /**
+     * Replaces the subject of the sectoral IDP by its peppered hash before anything stores or looks it up: the Federated
+     * Identity (`FEDERATED_USER_ID`), Keycloak's user lookup and the broker user id of the user session. Keycloak's check that
+     * the identity matches the ID token's `sub` has already run in `getFederatedIdentity`, so the raw subject is not needed
+     * afterwards.
+     */
     override fun authenticated(context: BrokeredIdentityContext): Response =
         either {
+          context.id = context.id.toSpicyHash()
           checkIntegrityProvider().bind()
           provisionFirstLogin(context).bind()
           val stateAs = stateAs ?: return@either

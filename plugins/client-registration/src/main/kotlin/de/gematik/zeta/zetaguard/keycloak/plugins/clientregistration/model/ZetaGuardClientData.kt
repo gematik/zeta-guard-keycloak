@@ -24,7 +24,12 @@
 package de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model
 
 import de.gematik.zeta.zetaguard.keycloak.client_assertion.ClientStatementData
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PLATFORM
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_ID
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_VERSION
+import de.gematik.zeta.zetaguard.keycloak.commons.Platform
 import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.AttestationType
+import de.gematik.zeta.zetaguard.keycloak.commons.opa.OpaDeviceInfo
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.toOpaDeviceInfo
 import de.gematik.zeta.zetaguard.keycloak.commons.secondsToLocalDateTime
 import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
@@ -43,8 +48,15 @@ import jakarta.persistence.NamedQueries
 import jakarta.persistence.NamedQuery
 import jakarta.persistence.Table
 import java.time.LocalDateTime
+import org.keycloak.models.ClientModel
 
 const val TABLE_NAME_CLIENT_DATA = "ZETA_CLIENT_DATA"
+
+// TODO: Remove me whenever gematik fixes the specification, in order to obtain real values during mobile DCR/attestation
+val ZF_0263_DEVICE_INFO = OpaDeviceInfo(os = "iOS", osVersion = "17.5.1", deviceModel = "iPhone15,3")
+val ZF_0263_PLATFORM = Platform.APPLE.value
+const val ZF_0263_PRODUCT_ID = "demo_client"
+const val ZF_0263_PRODUCT_VERSION = "0.1.0"
 
 /**
  * Query to find IDs of [ZetaGuardClientData] records that have expired.
@@ -226,6 +238,20 @@ class ZetaGuardClientData(clientId: String, createdAt: LocalDateTime, lastAccess
     osVersion = deviceInfo.osVersion
     deviceModel = deviceInfo.deviceModel
     attestationTimestamp = statement.attestationTimestamp.secondsToLocalDateTime()
+  }
+
+  /** Take over the client data from the client attributes */
+  fun updateFrom(client: ClientModel) {
+    // Default values for backward compatibility
+    val deviceInfo = ZF_0263_DEVICE_INFO
+    attestationTimestamp = 1753272000L.secondsToLocalDateTime()
+    os = deviceInfo.os
+    osVersion = deviceInfo.osVersion
+    deviceModel = deviceInfo.deviceModel
+
+    platform = client.getAttribute(PROPERTY_PLATFORM)!!
+    productId = client.getAttribute(PROPERTY_PRODUCT_ID)!!
+    productVersion = client.getAttribute(PROPERTY_PRODUCT_VERSION)!!
   }
 
   /** Store the policy engine input sent to OPA for a successful authentication or refresh */

@@ -82,7 +82,7 @@ internal fun endSession(session: KeycloakSession, realm: RealmModel, sid: String
       userSession,
       session.context.uri,
       session.context.connection,
-      session.context.requestHeaders,
+      session.context.httpRequest.httpHeaders,
       true,
       offline != null,
   )

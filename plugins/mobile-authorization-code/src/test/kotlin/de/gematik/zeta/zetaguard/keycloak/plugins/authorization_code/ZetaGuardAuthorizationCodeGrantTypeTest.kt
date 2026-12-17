@@ -24,11 +24,11 @@
 package de.gematik.zeta.zetaguard.keycloak.plugins.authorization_code
 
 import arrow.core.Either
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PLATFORM
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_ID
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_VERSION
 import de.gematik.zeta.zetaguard.keycloak.commons.JsonUtil.toObject
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPMailer
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPService
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.OpaSessionContext
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_STATEMENT_RAW
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_ACR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_AMR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_KVNR
@@ -36,6 +36,8 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_PR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILE_OPA_CONTEXT
 import de.gematik.zeta.zetaguard.keycloak.commons.server.BINDING_MODE_COLLECT_EMAIL
 import de.gematik.zeta.zetaguard.keycloak.commons.server.BINDING_MODE_VERIFY_OTP
+import de.gematik.zeta.zetaguard.keycloak.commons.server.CLIENT_RATE_LIMIT_PROVIDER_ID
+import de.gematik.zeta.zetaguard.keycloak.commons.server.EMAIL_RATE_LIMIT_PROVIDER_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAuthMethod
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientRegistrationStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.server.KeycloakError
@@ -48,11 +50,14 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.SCOPE_EMAIL_BINDING
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ZETA_REALM
 import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
 import de.gematik.zeta.zetaguard.keycloak.commons.server.permitMobileIssuance
-import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.MOCK_MOBILE_CLIENT_STATEMENT
+import de.gematik.zeta.zetaguard.keycloak.commons.server.reportFloodingAttack
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.EmailOTPMailer
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.EmailOTPService
 import de.gematik.zeta.zetaguard.keycloak.plugins.emailbinding.withTokenScopesReducedTo
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OpaGateEnforcer
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OpaGateInput
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.RateLimitService
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -93,7 +98,10 @@ import org.keycloak.protocol.oidc.grants.OAuth2GrantTypeBase
 import org.keycloak.representations.AccessToken
 import org.keycloak.representations.AccessTokenResponse
 import org.keycloak.representations.idm.OAuth2ErrorRepresentation
+import org.keycloak.services.ErrorResponseException
 import org.keycloak.services.cors.Cors
+
+private const val ATTACK_DETECTION_LOGGER = "de.gematik.zeta.zetaguard.keycloak.commons.server.AttackDetectionLoggerKt"
 
 class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
   init {
@@ -107,7 +115,6 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
     afterEach {
       unmockkStatic(SESSION_UTIL)
       unmockkObject(OidcFlowSettings)
-      unmockkObject(EmailOTPService)
       unmockkObject(EmailOTPMailer)
       unmockkObject(OpaGateEnforcer)
       unmockkStatic(Time::class)
@@ -145,6 +152,8 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
       setIssuance(grant, emailConfirmationRequired(clientData))
 
       val session = mockk<KeycloakSession>(relaxed = true)
+      every { session.getProvider(RateLimitService::class.java, CLIENT_RATE_LIMIT_PROVIDER_ID) } returns rateLimit(granted = true)
+      every { session.getProvider(RateLimitService::class.java, EMAIL_RATE_LIMIT_PROVIDER_ID) } returns rateLimit(granted = true)
       val client = mockk<ClientModel>()
       every { client.clientId } returns "mobile-client"
       setField(grant, OAuth2GrantTypeBase::class.java, "session", session)
@@ -154,9 +163,10 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
       every { user.email } returns "alice@example.de"
       every { user.isEmailVerified } returns true
 
-      mockkObject(EmailOTPService)
+      val otpService = mockk<EmailOTPService>(relaxed = true)
+      every { session.getProvider(EmailOTPService::class.java) } returns otpService
       mockkObject(EmailOTPMailer)
-      every { EmailOTPService.issue(session, "mobile-client", "alice@example.de") } returns "123456"
+      every { otpService.issueOTP("mobile-client", "alice@example.de") } returns "123456"
       justRun { EmailOTPMailer.send(session, "alice@example.de", "123456") }
 
       val response = AccessTokenResponse()
@@ -167,6 +177,79 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
       clientData.registrationStatus shouldBe ClientRegistrationStatus.OTP_PENDING
 
       verify { EmailOTPMailer.send(session, "alice@example.de", "123456") }
+    }
+
+    test("addCustomTokenResponseClaims answers 429 and reports an attack when the client exceeded its rate limit") {
+      val grant = ZetaGuardAuthorizationCodeGrantType()
+      val clientData = mobileClientData(ClientRegistrationStatus.EMAIL_CONFIRMATION_REQUIRED)
+      setIssuance(grant, emailConfirmationRequired(clientData))
+
+      val session = mockk<KeycloakSession>(relaxed = true)
+      every { session.getProvider(RateLimitService::class.java, CLIENT_RATE_LIMIT_PROVIDER_ID) } returns rateLimit(granted = false)
+      every { session.getProvider(RateLimitService::class.java, EMAIL_RATE_LIMIT_PROVIDER_ID) } returns rateLimit(granted = true)
+      val client = mockk<ClientModel>()
+      every { client.clientId } returns "mobile-client"
+      setField(grant, OAuth2GrantTypeBase::class.java, "session", session)
+      setField(grant, OAuth2GrantTypeBase::class.java, "client", client)
+
+      val user = mockk<UserModel>()
+      every { user.email } returns "alice@example.de"
+      every { user.isEmailVerified } returns true
+
+      val otpService = mockk<EmailOTPService>(relaxed = true)
+      every { session.getProvider(EmailOTPService::class.java) } returns otpService
+      mockkStatic(ATTACK_DETECTION_LOGGER)
+      justRun { session.reportFloodingAttack(any(), any(), any()) }
+      try {
+        val error =
+            shouldThrow<java.lang.reflect.InvocationTargetException> {
+              invokeAddCustomTokenResponseClaims(grant, AccessTokenResponse(), clientSessionContext(user))
+            }.targetException
+
+        (error as ErrorResponseException).response.status shouldBe Response.Status.TOO_MANY_REQUESTS.statusCode
+        clientData.registrationStatus shouldBe ClientRegistrationStatus.EMAIL_CONFIRMATION_REQUIRED
+        verify(exactly = 0) { otpService.issueOTP(any(), any()) }
+        verify { session.reportFloodingAttack(match { "mobile-client" in it }, any(), any()) }
+      } finally {
+        unmockkStatic(ATTACK_DETECTION_LOGGER)
+      }
+    }
+
+    test("addCustomTokenResponseClaims answers 429 and reports the address hash when the e-mail address exceeded its rate limit") {
+      val grant = ZetaGuardAuthorizationCodeGrantType()
+      val clientData = mobileClientData(ClientRegistrationStatus.EMAIL_CONFIRMATION_REQUIRED)
+      setIssuance(grant, emailConfirmationRequired(clientData))
+
+      val session = mockk<KeycloakSession>(relaxed = true)
+      every { session.getProvider(RateLimitService::class.java, CLIENT_RATE_LIMIT_PROVIDER_ID) } returns rateLimit(granted = true)
+      every { session.getProvider(RateLimitService::class.java, EMAIL_RATE_LIMIT_PROVIDER_ID) } returns
+          rateLimit(granted = false).also { every { it.subjectId("alice@example.de") } returns "hash-of-alice" }
+      val client = mockk<ClientModel>()
+      every { client.clientId } returns "mobile-client"
+      setField(grant, OAuth2GrantTypeBase::class.java, "session", session)
+      setField(grant, OAuth2GrantTypeBase::class.java, "client", client)
+
+      val user = mockk<UserModel>()
+      every { user.email } returns "alice@example.de"
+      every { user.isEmailVerified } returns true
+
+      val otpService = mockk<EmailOTPService>(relaxed = true)
+      every { session.getProvider(EmailOTPService::class.java) } returns otpService
+      mockkStatic(ATTACK_DETECTION_LOGGER)
+      justRun { session.reportFloodingAttack(any(), any(), any()) }
+      try {
+        val error =
+            shouldThrow<java.lang.reflect.InvocationTargetException> {
+              invokeAddCustomTokenResponseClaims(grant, AccessTokenResponse(), clientSessionContext(user))
+            }.targetException
+
+        (error as ErrorResponseException).response.status shouldBe Response.Status.TOO_MANY_REQUESTS.statusCode
+        clientData.registrationStatus shouldBe ClientRegistrationStatus.EMAIL_CONFIRMATION_REQUIRED
+        verify(exactly = 0) { otpService.issueOTP(any(), any()) }
+        verify { session.reportFloodingAttack(match { "hash-of-alice" in it && "alice@example.de" !in it }, any(), any()) }
+      } finally {
+        unmockkStatic(ATTACK_DETECTION_LOGGER)
+      }
     }
 
     test("process for unconfirmed SEK_IDP disables refresh tokens") {
@@ -194,7 +277,7 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
     test("createTokenResponseBuilder reduces scopes and shortens TTL when email confirmation is required") {
       mockkStatic("de.gematik.zeta.zetaguard.keycloak.plugins.emailbinding.EmailBindingScopesKt")
       mockkStatic(Time::class)
-      every { Time.currentTime() } returns 1_700_000_000
+      every { Time.currentTimeSeconds() } returns 1_700_000_000
 
       val grant = ZetaGuardAuthorizationCodeGrantType()
       val clientData = mobileClientData(ClientRegistrationStatus.EMAIL_CONFIRMATION_REQUIRED)
@@ -225,7 +308,7 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
     test("createTokenResponseBuilder only keeps zeta:email-verify when user already has a verified email") {
       mockkStatic("de.gematik.zeta.zetaguard.keycloak.plugins.emailbinding.EmailBindingScopesKt")
       mockkStatic(Time::class)
-      every { Time.currentTime() } returns 1_700_000_000
+      every { Time.currentTimeSeconds() } returns 1_700_000_000
 
       val grant = ZetaGuardAuthorizationCodeGrantType()
       val clientData = mobileClientData(ClientRegistrationStatus.OTP_PENDING)
@@ -283,10 +366,10 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
       val input = inputSlot.captured
       input.grantType shouldBe OAuth2Constants.AUTHORIZATION_CODE
       input.clientId shouldBe "client-internal-id"
-      input.clientPlatform shouldBe "apple"
-      input.clientProductID shouldBe "demo_client"
-      input.clientProductVersion shouldBe "0.1.0"
-      input.postureType shouldBe "apple"
+      input.clientPlatform shouldBe "Linux"
+      input.clientProductID shouldBe "jens"
+      input.clientProductVersion shouldBe "0.0.1"
+      input.postureType shouldBe "software"
       input.scopes shouldBe listOf("openid", "email")
       input.audiences shouldBe listOf("https://fachdienst.example")
       input.authenticationMethodsReferences shouldBe listOf("mfa")
@@ -380,10 +463,10 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
       invokeCreateTokenResponseBuilder(grant, user, userSession, sourceCtx)
 
       inputSlot.captured.clientRegistrationTimestamp shouldBe clientData.createdAt.atZone(ZoneId.systemDefault()).toEpochSecond()
-      inputSlot.captured.attestationTimestamp shouldBe 1_753_272_000L
-      clientData.platform shouldBe "apple"
-      clientData.productId shouldBe "demo_client"
-      clientData.productVersion shouldBe "0.1.0"
+
+      clientData.platform shouldBe "Linux"
+      clientData.productId shouldBe "jens"
+      clientData.productVersion shouldBe "0.0.1"
       clientData.deviceModel shouldBe "iPhone15,3"
       clientData.sessionData shouldBe opaInput
       clientData.sessionUpdatedAt.shouldNotBeNull()
@@ -411,7 +494,7 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
       mockkStatic("de.gematik.zeta.zetaguard.keycloak.plugins.emailbinding.EmailBindingScopesKt")
       mockkStatic(Time::class)
       mockkObject(OpaGateEnforcer)
-      every { Time.currentTime() } returns 1_700_000_000
+      every { Time.currentTimeSeconds() } returns 1_700_000_000
 
       val grant = ZetaGuardAuthorizationCodeGrantType()
       val clientData = mobileClientData(ClientRegistrationStatus.EMAIL_CONFIRMATION_REQUIRED)
@@ -440,7 +523,7 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
     test("stores requested audience on the client session when email confirmation is required") {
       mockkStatic("de.gematik.zeta.zetaguard.keycloak.plugins.emailbinding.EmailBindingScopesKt")
       mockkStatic(Time::class)
-      every { Time.currentTime() } returns 1_700_000_000
+      every { Time.currentTimeSeconds() } returns 1_700_000_000
 
       val grant = ZetaGuardAuthorizationCodeGrantType()
       val clientData = mobileClientData(ClientRegistrationStatus.EMAIL_CONFIRMATION_REQUIRED)
@@ -573,8 +656,9 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
 
     every { client.id } returns "client-internal-id"
     every { client.clientId } returns "mobile-client"
-    every { client.getAttribute(ATTRIBUTE_CLIENT_STATEMENT_RAW) } returns MOCK_MOBILE_CLIENT_STATEMENT
-    every { client.attributes } returns        mapOf(ATTRIBUTE_CLIENT_STATEMENT_RAW to MOCK_MOBILE_CLIENT_STATEMENT)
+    every { client.getAttribute(PROPERTY_PLATFORM) } returns "Linux"
+    every { client.getAttribute(PROPERTY_PRODUCT_VERSION) } returns "0.0.1"
+    every { client.getAttribute(PROPERTY_PRODUCT_ID) } returns "jens"
 
     every { userSession.getNote(ATTRIBUTE_MOBILEUSER_KVNR) } returns "X110123456"
     every { userSession.getNote(ATTRIBUTE_MOBILEUSER_PROFESSION_OID) } returns "1.2.276.0.76.4.49"
@@ -591,7 +675,7 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
 
     val kcContext = session.context
     every { kcContext.connection.remoteAddr } returns "10.0.0.1"
-    every { kcContext.requestHeaders } returns null
+    every { kcContext.httpRequest.httpHeaders } returns null
 
     mockkObject(OpaGateEnforcer)
     val input = slot<OpaGateInput>()
@@ -665,19 +749,27 @@ class ZetaGuardAuthorizationCodeGrantTypeTest : FunSpec() {
   private fun emailConfirmationRequired(clientData: ZetaGuardClientData): Any {
     val clazz =
         Class.forName(
-            "de.gematik.zeta.zetaguard.keycloak.plugins.authorization_code.Issuance\$EmailConfirmationRequired"
+            $$"de.gematik.zeta.zetaguard.keycloak.plugins.authorization_code.Issuance$EmailConfirmationRequired"
         )
     return clazz.getDeclaredConstructor(ZetaGuardClientData::class.java).newInstance(clientData)
   }
 
   private fun fullIssuance(clientData: ZetaGuardClientData = mobileClientData(ClientRegistrationStatus.CONFIRMED)): Any {
-    val clazz = Class.forName("de.gematik.zeta.zetaguard.keycloak.plugins.authorization_code.Issuance\$Full")
+    val clazz = Class.forName($$"de.gematik.zeta.zetaguard.keycloak.plugins.authorization_code.Issuance$Full")
     return clazz.getDeclaredConstructor(ZetaGuardClientData::class.java).newInstance(clientData)
   }
 
   private fun setIssuance(grant: ZetaGuardAuthorizationCodeGrantType, issuance: Any) {
     setField(grant, ZetaGuardAuthorizationCodeGrantType::class.java, "issuance", issuance)
   }
+
+  private fun rateLimit(granted: Boolean) =
+      mockk<RateLimitService> {
+        every { tryAcquire(any(), any()) } returns granted
+        every { subjectId(any()) } answers { firstArg() }
+        every { maxRequests } returns 5
+        every { windowSeconds } returns 3600L
+      }
 
   private fun invokeUseRefreshToken(grant: ZetaGuardAuthorizationCodeGrantType): Boolean {
     val method = ZetaGuardAuthorizationCodeGrantType::class.java.getDeclaredMethod("useRefreshToken")

@@ -102,7 +102,7 @@ private enum class RemovalCause(val label: String, val reason: ClientRemovalReas
 class ZetaGuardExpirationService(private val session: KeycloakSession) {
   private val expirationService: ZetaGuardClientExpirationDao by lazy { ZetaGuardClientExpirationDao(DefaultEMCreator(session)) }
 
-  private val dataService: ZetaGuardDataService by lazy { ZetaGuardDataService(DefaultEMCreator(session)) }
+  private val dataService: ZetaGuardDataService by lazy { ZetaGuardDataService(session) }
 
   /**
    * Removes the "oldest" client of a user, i.e. the client with the earliest last access time.

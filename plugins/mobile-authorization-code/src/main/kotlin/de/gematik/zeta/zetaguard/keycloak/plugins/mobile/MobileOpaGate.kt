@@ -23,14 +23,16 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.mobile
 
-import arrow.core.Either
-import de.gematik.zeta.zetaguard.keycloak.client_assertion.ClientStatementData
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PLATFORM
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_ID
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_VERSION
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PostureType
 import de.gematik.zeta.zetaguard.keycloak.commons.JsonUtil.toJSON
-import de.gematik.zeta.zetaguard.keycloak.commons.JsonUtil.toObject
+import de.gematik.zeta.zetaguard.keycloak.commons.Platform
+import de.gematik.zeta.zetaguard.keycloak.commons.opa.OpaDeviceInfo
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.OpaSessionContext
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.opaTtlDurations
-import de.gematik.zeta.zetaguard.keycloak.commons.opa.toOpaDeviceInfo
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_STATEMENT_RAW
+import de.gematik.zeta.zetaguard.keycloak.commons.orElseUnknown
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_ACR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_AMR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_BIRTHDATE
@@ -44,15 +46,15 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.OPA_HTTP_CLIENT_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.server.clientIP
 import de.gematik.zeta.zetaguard.keycloak.commons.server.lookupHttpClient
 import de.gematik.zeta.zetaguard.keycloak.commons.server.permitMobileIssuance
+import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZF_0263_DEVICE_INFO
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
-import de.gematik.zeta.zetaguard.keycloak.plugins.mapToCorsException
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OPAConfig
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OpaGateEnforcer
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OpaGateInput
+import de.gematik.zeta.zetaguard.keycloak.plugins.toCorsException
 import jakarta.ws.rs.core.MultivaluedMap
 import jakarta.ws.rs.core.Response
 import java.time.ZoneId
-import org.jboss.logging.Logger
 import org.keycloak.OAuth2Constants
 import org.keycloak.OAuthErrorException.UNSUPPORTED_GRANT_TYPE
 import org.keycloak.events.EventBuilder
@@ -61,8 +63,6 @@ import org.keycloak.models.ClientModel
 import org.keycloak.models.KeycloakSession
 import org.keycloak.models.UserSessionModel
 import org.keycloak.services.cors.Cors
-
-private val logger: Logger = Logger.getLogger(MobileOpaGate::class.java)
 
 class MobileOpaGate(private val opaConfig: OPAConfig) {
   data class Request(
@@ -79,13 +79,13 @@ class MobileOpaGate(private val opaConfig: OPAConfig) {
 
   fun enforce(request: Request) {
     val input = buildInput(request)
+
     when (val outcome = OpaGateEnforcer.enforce(request.session.lookupHttpClient(OPA_HTTP_CLIENT_ID), input, opaConfig)) {
-      is OpaGateEnforcer.Outcome.Skip ->
-        throw mapToCorsException(
-            KeycloakError(UNSUPPORTED_GRANT_TYPE, "Unsupported grant type", Response.Status.BAD_REQUEST),
-            request.cors,
-            request.event,
-        )
+      is OpaGateEnforcer.Outcome.Skip -> {
+        val keycloakError = KeycloakError(UNSUPPORTED_GRANT_TYPE, "Unsupported grant type", Response.Status.BAD_REQUEST)
+
+        throw keycloakError.toCorsException(request.cors, request.event)
+      }
 
       is OpaGateEnforcer.Outcome.Allow -> {
         storeContext(request.userSession, input, outcome.accessTokenTtl, outcome.refreshTokenTtl)
@@ -93,8 +93,8 @@ class MobileOpaGate(private val opaConfig: OPAConfig) {
         request.session.permitMobileIssuance(request.client)
       }
 
-      is OpaGateEnforcer.Outcome.Deny -> throw mapToCorsException(outcome.error, request.cors, request.event)
-      is OpaGateEnforcer.Outcome.Error -> throw mapToCorsException(outcome.error, request.cors, request.event)
+      is OpaGateEnforcer.Outcome.Deny -> throw outcome.error.toCorsException(request.cors, request.event)
+      is OpaGateEnforcer.Outcome.Error -> throw outcome.error.toCorsException(request.cors, request.event)
     }
   }
 
@@ -110,45 +110,44 @@ class MobileOpaGate(private val opaConfig: OPAConfig) {
     userSession.setNote(
         ATTRIBUTE_MOBILE_OPA_CONTEXT,
         OpaSessionContext(
-                accessTokenTTL = ttls.first,
-                refreshTokenTTL = ttls.second,
-                scopes = input.scopes,
-                audiences = input.audiences,
-                clientId = input.clientId,
-                clientPlatform = input.clientPlatform,
-                clientRegistrationTimestamp = input.clientRegistrationTimestamp,
-                postureType = input.postureType,
-                clientProductID = input.clientProductID,
-                clientProductVersion = input.clientProductVersion,
-                authenticationMethodsReferences = input.authenticationMethodsReferences,
-                authenticationContextClassReference = input.authenticationContextClassReference,
-                userIdentifier = input.userIdentifier,
-                userProfessionOid = input.userProfessionOid,
-                userCommonName = input.userCommonName,
-                userOrganizationName = input.userOrganizationName,
-                userBirthdate = input.userBirthdate,
-                deviceInfo = input.deviceInfo,
-                attestationTimestamp = input.attestationTimestamp,
-            )
-            .toJSON(),
+            accessTokenTTL = ttls.first,
+            refreshTokenTTL = ttls.second,
+            scopes = input.scopes,
+            audiences = input.audiences,
+            clientId = input.clientId,
+            clientPlatform = input.clientPlatform,
+            clientRegistrationTimestamp = input.clientRegistrationTimestamp,
+            postureType = input.postureType,
+            clientProductID = input.clientProductID,
+            clientProductVersion = input.clientProductVersion,
+            authenticationMethodsReferences = input.authenticationMethodsReferences,
+            authenticationContextClassReference = input.authenticationContextClassReference,
+            userIdentifier = input.userIdentifier,
+            userProfessionOid = input.userProfessionOid,
+            userCommonName = input.userCommonName,
+            userOrganizationName = input.userOrganizationName,
+            userBirthdate = input.userBirthdate,
+            deviceInfo = input.deviceInfo,
+            attestationTimestamp = input.attestationTimestamp,
+        ).toJSON(),
     )
   }
 
   /** Persist client data (A_26585-02) and the OPA input as session data (A_26586-01) */
   private fun storeClientData(request: Request, opaInput: String?) {
-    request.client.clientStatement()?.let(request.clientData::updateFrom)
+    request.clientData.updateFrom(request.client)
     opaInput?.let(request.clientData::storeSessionData)
   }
 
   private fun buildInput(request: Request): OpaGateInput {
-    val clientStatement = request.client.clientStatement()
     val kvnr = request.userSession.getNote(ATTRIBUTE_MOBILEUSER_KVNR)
+    val clientPlatform = request.client.getAttribute(PROPERTY_PLATFORM)!!
 
     return OpaGateInput(
         clientId = request.client.id,
-        clientPlatform = clientStatement?.platform?.value,
-        clientProductID = clientStatement?.posture?.productId,
-        clientProductVersion = clientStatement?.posture?.productVersion,
+        clientPlatform = clientPlatform,
+        clientProductID = request.client.getAttribute(PROPERTY_PRODUCT_ID)!!,
+        clientProductVersion = request.client.getAttribute(PROPERTY_PRODUCT_VERSION)!!,
         clientRegistrationTimestamp = request.clientData.createdAt.atZone(ZoneId.systemDefault()).toEpochSecond(),
         grantType = request.grantType,
         scopes = request.scopes,
@@ -156,8 +155,7 @@ class MobileOpaGate(private val opaConfig: OPAConfig) {
         authenticationContextClassReference = request.userSession.getNote(ATTRIBUTE_MOBILEUSER_ACR),
         audiences = request.audiences,
         ipAddress = request.session.clientIP,
-        previousIpAddress = request.clientData.clientIP ?: "Unknown",
-        postureType = clientStatement?.postureType?.value,
+        previousIpAddress = request.clientData.clientIP.orElseUnknown(),
         // A_26973-03 id_token user-data mapping: identifier from »urn:telematik:claims:id«,
         userIdentifier = kvnr,
         // A_26973-03 professionOID from »urn:telematik:claims:profession«.
@@ -167,8 +165,11 @@ class MobileOpaGate(private val opaConfig: OPAConfig) {
         // organizationName from »urn:telematik:claims:organization«, birthdate (consent-dependent) from »birthdate«.
         userOrganizationName = request.userSession.getNote(ATTRIBUTE_MOBILEUSER_ORGANIZATION),
         userBirthdate = request.userSession.getNote(ATTRIBUTE_MOBILEUSER_BIRTHDATE),
-        deviceInfo = clientStatement?.posture?.toOpaDeviceInfo(),
-        attestationTimestamp = clientStatement?.attestationTimestamp,
+
+        // Default values for backward compatibility
+        postureType = clientPlatform.lowercase().toPostureType(),
+        deviceInfo = ZF_0263_DEVICE_INFO,
+        attestationTimestamp = System.currentTimeMillis()
     )
   }
 
@@ -211,10 +212,8 @@ class MobileOpaGate(private val opaConfig: OPAConfig) {
   }
 }
 
-private fun ClientModel.clientStatement(): ClientStatementData? {
-  val raw = getAttribute(ATTRIBUTE_CLIENT_STATEMENT_RAW) ?: return null
-
-  return Either.catch { raw.toObject<ClientStatementData>() }
-      .onLeft { logger.warnf(it, "Failed to read client statement") }
-      .getOrNull()
+private fun String.toPostureType(): String = when (this) {
+  Platform.ANDROID.value -> PostureType.ANDROID.value
+  Platform.APPLE.value -> PostureType.APPLE.value
+  else -> PostureType.SOFTWARE.value
 }

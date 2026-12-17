@@ -63,7 +63,7 @@ import org.keycloak.util.TokenUtil.TOKEN_TYPE_DPOP
 
 typealias ErrorHandler = (KeycloakError) -> Unit
 
-private val EMPTY = Triple(AccessTokenResponse(), AccessToken(), RefreshToken(AccessToken()))
+private val EMPTY = Triple(AccessTokenResponse(), AccessToken(), RefreshToken(AccessToken(), AccessToken.Confirmation(), "provider"))
 
 sealed interface DPoPMode {
   data object Disabled : DPoPMode

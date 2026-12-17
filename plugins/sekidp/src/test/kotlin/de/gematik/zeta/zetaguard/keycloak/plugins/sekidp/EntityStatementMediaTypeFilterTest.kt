@@ -25,6 +25,7 @@ package de.gematik.zeta.zetaguard.keycloak.plugins.sekidp
 
 import de.gematik.zeta.zetaguard.keycloak.commons.ZetaGuardFunSpec
 import de.gematik.zeta.zetaguard.keycloak.commons.server.MediaTypes
+import de.gematik.zeta.zetaguard.keycloak.commons.server.OPENID_FEDERATION_PATH
 import io.kotest.matchers.maps.shouldContain
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -36,7 +37,7 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.MultivaluedHashMap
 import jakarta.ws.rs.core.MultivaluedMap
 
-private const val ENTITY_STATEMENT_PATH = "/realms/zeta-guard/.well-known/openid-federation"
+private const val ENTITY_STATEMENT_PATH = "/realms/zeta-guard/.well-known/$OPENID_FEDERATION_PATH"
 
 private fun request(path: String, method: String = "GET", accept: String? = null): ContainerRequestContext {
   val headers = MultivaluedHashMap<String, String>().apply { accept?.let { putSingle(HttpHeaders.ACCEPT, it) } }

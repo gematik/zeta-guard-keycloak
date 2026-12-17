@@ -13,7 +13,6 @@ stages:
   - test
   - release
   - publish
-  - harden
   - sign
   - systemtest
   - publish_reports
@@ -23,7 +22,6 @@ include:
   - component: $CI_SERVER_FQDN/zeta/zeta-ci-cd-components/container-signing@v1.2.0
     inputs:
       image-to-sign: "$CI_REGISTRY/zeta/zeta-guard/keycloak-zeta:$CUSTOM_IMAGE_TAG"
-      job-dependencies: [ harden ]
       job-stage: sign
     rules:
       - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -65,6 +63,7 @@ default:
     - if: $CI_COMMIT_TAG
 
 variables:
+  REVISION_ARG: ""
   DOCKER_HOST: tcp://docker:2376
   DOCKER_TLS_CERTDIR: /certs
   DOCKER_CERT_PATH: $DOCKER_TLS_CERTDIR/client
@@ -86,6 +85,7 @@ variables:
     -Ddocker.repo=$CI_REGISTRY
     -Ddocker.tag=$IMAGE_TAG
     -Ddocker.keycloak.image=$CI_REGISTRY/zeta/devops/ci-images/mirror/keycloak
+    $REVISION_ARG
 
   MAVEN_OPTS: >-
     -Dstyle.color=always
@@ -105,6 +105,8 @@ workflow:
     - if: $CI_COMMIT_TAG
       variables:
         CUSTOM_IMAGE_TAG: $CI_COMMIT_TAG
+        # the tag is the project version; without a tag the default from the root pom applies
+        REVISION_ARG: "-Drevision=$CI_COMMIT_TAG"
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       variables:
         CUSTOM_IMAGE_TAG: $CI_COMMIT_REF_SLUG
@@ -214,7 +216,7 @@ mvn-sonar:
     SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar" # Defines the location of the analysis task cache
     GIT_DEPTH: 0 # Tells git to fetch all the branches of the project, required by the analysis task
 
-deploy:
+deploy-and-harden:
   stage: publish
   # NOTE: maven.install.skip to avoid „snapshot race” because .m2/repository is cached
   script: |
@@ -225,46 +227,33 @@ deploy:
       -P gitlab,no-profiling \
       deploy
 
+    # Harden the image just built before it is pushed, so only the hardened image reaches the registry.
+    mvn $MAVEN_CLI_OPTS -DskipTests -pl docker-keycloak-harden -P gitlab,harden package
     docker push "$IMAGE_NAME:$IMAGE_TAG"
   rules:
     - !reference [ .rules_mr_default, rules ]
 
-release:
+release-and-harden:
   variables:
     IMAGE_TAG: $CI_COMMIT_TAG
   stage: release
   script: |
-    mvn $MAVEN_CLI_OPTS org.codehaus.mojo:versions-maven-plugin:2.23.0:set -DnewVersion=${CI_COMMIT_TAG}
     mvn $MAVEN_CLI_OPTS \
       -DaltDeploymentRepository=gitlab::$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/maven \
       -DskipTests \
       -Dmaven.install.skip=true \
       -P gitlab,no-profiling \
       deploy
+    # Harden the image just built before it is pushed, so only the hardened image reaches the registry.
+    mvn $MAVEN_CLI_OPTS -DskipTests -pl docker-keycloak-harden -P gitlab,harden package
     docker push "$IMAGE_NAME:$IMAGE_TAG"
   rules:
     - !reference [ .rules_tags, rules ]
 
-harden:
-  stage: harden
-  needs:
-    - job: deploy
-      optional: true
-    - job: release
-      optional: true
-  script: |
-    # -Ddocker.tag=$CUSTOM_IMAGE_TAG wird genutzt, weil der Job auch bei dem Pushen eines Tags läuft. In dem Fall 
-    # würde bei der Verwendung von $IMAGE_TAG würde das falsche Tag (v1-2-3 anstatt v1.2.3) genutzt werden
-    mvn $MAVEN_CLI_OPTS -Ddocker.tag=$CUSTOM_IMAGE_TAG -DskipTests -pl docker-keycloak-harden -P gitlab,harden package
-    docker push "$IMAGE_NAME:$CUSTOM_IMAGE_TAG"
-  rules:
-    - !reference [ .rules_tags, rules ]
-    - !reference [ .rules_mr_default, rules ]
-
 trigger_helm:
   stage: systemtest
   needs:
-    - job: harden
+    - job: deploy-and-harden
       optional: true
   rules:
     - if: $CI_COMMIT_TAG

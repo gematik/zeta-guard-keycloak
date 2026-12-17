@@ -28,9 +28,6 @@ import arrow.core.getOrElse
 import arrow.core.raise.either
 import arrow.core.raise.ensure
 import com.fasterxml.jackson.annotation.JsonProperty
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPMailer
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPService
-import de.gematik.zeta.zetaguard.keycloak.commons.email.verifiedEmail
 import de.gematik.zeta.zetaguard.keycloak.commons.events.ClientRemovalReason
 import de.gematik.zeta.zetaguard.keycloak.commons.events.DETAIL_ZETA_TARGET_CLIENT_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.events.DETAIL_ZETA_USER
@@ -39,7 +36,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.events.ZetaEvent
 import de.gematik.zeta.zetaguard.keycloak.commons.events.fireClientRemoved
 import de.gematik.zeta.zetaguard.keycloak.commons.events.fireZetaEvent
 import de.gematik.zeta.zetaguard.keycloak.commons.events.logZetaAdminEvent
-import de.gematik.zeta.zetaguard.keycloak.commons.maskEmail
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_USER_PENDING_EMAIL
 import de.gematik.zeta.zetaguard.keycloak.commons.server.BIND_EMAIL_PATH
 import de.gematik.zeta.zetaguard.keycloak.commons.server.BIND_EMAIL_RESEND_PATH
@@ -57,15 +53,25 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.KeycloakError
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCode
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SecurityEventLogger
 import de.gematik.zeta.zetaguard.keycloak.commons.server.USERINFO_EMAIL_PATH
-import de.gematik.zeta.zetaguard.keycloak.commons.server.problem
-import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
+import de.gematik.zeta.zetaguard.keycloak.commons.server.createRFC9457Response
+import de.gematik.zeta.zetaguard.keycloak.plugins.ZetaError
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement.userinfo.ResourceServerCertificateValidator
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement.userinfo.UserInfoEmailResource
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
-import de.gematik.zeta.zetaguard.keycloak.plugins.toWritableUser
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardUserData
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.EmailOTPMailer
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.emailOTPService
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.maskEmail
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.verifiedEmail
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.EMAIL_RATE_LIMIT
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.RATE_LIMIT_SERVICE_EMAIL_OTP
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.RATE_LIMIT_SERVICE_EMAIL_OTP_VERIFY
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.checkClientRateLimit
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.checkEmailRateLimit
 import de.gematik.zeta.zetaguard.keycloak.plugins.revocation.revokeClientSessions
+import de.gematik.zeta.zetaguard.keycloak.plugins.toRFC9457Response
+import de.gematik.zeta.zetaguard.keycloak.plugins.toWritableUser
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DELETE
 import jakarta.ws.rs.FormParam
@@ -91,19 +97,17 @@ import org.keycloak.services.resource.RealmResourceProvider
 
 private val logger: Logger = Logger.getLogger(ZetaEmailBindingResourceProvider::class.java)
 
-data class ClientRep(
-    @JsonProperty("client_id") val clientId: String, val name: String?
-)
+data class ClientRep(@JsonProperty("client_id") val clientId: String, val name: String?)
 
 class ZetaEmailBindingResourceProvider(
     internal val session: KeycloakSession,
+    private val pepCheck: PepCheck,
     private val resourceServerValidator: ResourceServerCertificateValidator = ResourceServerCertificateValidator(emptySet()),
 ) : RealmResourceProvider {
+  private val dataService = ZetaGuardDataService(session)
+  private val pepClientDataService = PepClientDataService(dataService) { pepCheck.isFromPep(session) }
 
   override fun getResource(): Any = this
-
-  private val dataService = ZetaGuardDataService(DefaultEMCreator(session))
-  private val pepClientDataService = PepClientDataService(dataService)
 
   private fun mkProblem(
       title: String,
@@ -111,7 +115,7 @@ class ZetaEmailBindingResourceProvider(
       code: ProblemCode = ProblemCode.UNAUTHORIZED,
       status: Status = Status.UNAUTHORIZED,
       logLevel: Logger.Level = Logger.Level.DEBUG,
-  ) = problem(status, code, title, detail).also { logger.log(logLevel, title) }
+  ) = createRFC9457Response(status, code, title, detail).also { logger.log(logLevel, title) }
 
   private fun ZetaGuardUserData.mobileClients() = clients.filter { it.clientAuthMethod == ClientAuthMethod.SEK_IDP }
 
@@ -166,7 +170,7 @@ class ZetaEmailBindingResourceProvider(
 
     logger.debug("deleting zeta client")
     dataService.deleteClientData(client.id)
-    EmailOTPService.invalidate(session, client.id)
+    session.emailOTPService.invalidate(client.id)
     SecurityEventLogger.logClientDeleted(clientId = client.id, reason = ClientRemovalReason.USER_REQUEST.value)
 
     // without a Keycloak user there is no address to notify, but the call is still logged
@@ -225,7 +229,7 @@ class ZetaEmailBindingResourceProvider(
 
   /** Sub-resource locator for the client-management endpoint `POST zeta/identity/email` (spec path, A_29911). */
   @Path(IDENTITY_EMAIL_PATH)
-  fun identityEmail(): EmailChangeResource = EmailChangeResource(session)
+  fun identityEmail(): EmailChangeResource = EmailChangeResource(session, pepCheck)
 
   /** Completes a pending email change (spec path, behind the PEP); the registration challenge stays on [BIND_EMAIL_VERIFY_PATH]. */
   @POST
@@ -238,7 +242,7 @@ class ZetaEmailBindingResourceProvider(
       @FormParam("verify_type") verifyType: String?,
   ): Response = session.problemOnError {
     verifyOTP(authorizeEmailChange(zetaClientData, verifyType), code).getOrElse {
-      it.toProblem()
+      it.toRFC9457Response()
     }
   }
 
@@ -251,7 +255,7 @@ class ZetaEmailBindingResourceProvider(
       @FormParam("verify_type") verifyType: String?,
   ): Response = session.problemOnError {
     resendEmail(authorizeEmailChange(zetaClientData, verifyType)).getOrElse {
-      it.toProblem()
+      it.toRFC9457Response()
     }
   }
 
@@ -281,7 +285,7 @@ class ZetaEmailBindingResourceProvider(
   }
 
   /**
-   * Registration (`bind-email` paths): reachable only through the PEP, which verified the reduced binding token (scope
+   * Registration (`bind-email` paths): called by the PEP ([PepCheck]), which verified the reduced binding token (scope
    * `zeta:email-verify`), its DPoP proof and forwards the client data; the caller is its `client_id` and is not confirmed yet.
    */
   private fun authorizeRegistration(zetaClientData: String?, verifyType: String?): Either<KeycloakError, Authorized> = either {
@@ -302,7 +306,7 @@ class ZetaEmailBindingResourceProvider(
   }
 
   /**
-   * Email change (`identity/email` paths): reachable only through the PEP, which verified token, DPoP and scope and forwards the client data; the
+   * Email change (`identity/email` paths): called by the PEP ([PepCheck]), which verified token, DPoP and scope and forwards the client data; the
    * caller is its `client_id`. Without a pending change for the identity there is nothing to confirm.
    */
   private fun authorizeEmailChange(
@@ -327,6 +331,9 @@ class ZetaEmailBindingResourceProvider(
       otp: String?,
   ): Either<KeycloakError, Response> = either {
     val (user, clientData, challenge) = authorized.bind()
+
+    session.checkClientRateLimit(clientData.id, RATE_LIMIT_SERVICE_EMAIL_OTP_VERIFY).bind()
+
     // the address the code is about to confirm
     val email =
         when (challenge) {
@@ -334,7 +341,7 @@ class ZetaEmailBindingResourceProvider(
           Challenge.Registration -> user.email
         }
 
-    ensure(EmailOTPService.verify(session, clientData.id, otp, email)) {
+    ensure(session.emailOTPService.verifyOTP(clientData.id, otp, email)) {
       KeycloakError(ZetaError.INVALID_OTP, "invalid_otp", BAD_REQUEST)
     }
 
@@ -376,9 +383,11 @@ class ZetaEmailBindingResourceProvider(
     ensure(!email.isNullOrBlank()) { KeycloakError("missing_email", "missing_email", BAD_REQUEST) }
 
     val (user, clientData) = registeringCaller(zetaClientData).bind()
-
     // a verified address is only changed by a confirmed client via identity/email
     ensure(user.verifiedEmail() == null) { KeycloakError("email_already_bound", "email_already_bound", CONFLICT) }
+
+    session.checkClientRateLimit(clientData.id, RATE_LIMIT_SERVICE_EMAIL_OTP).bind()
+    session.checkEmailRateLimit(email, EMAIL_RATE_LIMIT).bind()
 
     user.toWritableUser().apply {
       this.email = email
@@ -404,6 +413,8 @@ class ZetaEmailBindingResourceProvider(
     ensure(!email.isNullOrBlank()) {
       KeycloakError(ZetaError.NO_PENDING_CHALLENGE, "no_pending_challenge", CONFLICT)
     }
+    session.checkClientRateLimit(clientData.id, RATE_LIMIT_SERVICE_EMAIL_OTP).bind()
+    session.checkEmailRateLimit(email, EMAIL_RATE_LIMIT).bind()
 
     sendOTP(clientData, email).bind()
 
@@ -419,52 +430,19 @@ class ZetaEmailBindingResourceProvider(
         .build()
   }
 
-  private fun sendOTP(
-      clientData: ZetaGuardClientData,
-      email: String,
-  ): Either<KeycloakError, Unit> =
-      Either.catch {
-        val otp = EmailOTPService.issue(session, clientData.id, email)
+  private fun sendOTP(clientData: ZetaGuardClientData, email: String): Either<KeycloakError, Unit> = Either.catch {
+    val otp = session.emailOTPService.issueOTP(clientData.id, email)
 
-        EmailOTPMailer.send(session, email, otp)
-      }
-          .mapLeft {
-            logger.errorf("Failed to send email-binding OTP: %s", it.javaClass.simpleName)
-            throw ErrorResponseException(
-                "email_send_failed",
-                "Failed to send verification email",
-                INTERNAL_SERVER_ERROR,
-            )
-          }
+    EmailOTPMailer.send(session, email, otp)
+  }.mapLeft {
+    logger.errorf("Failed to send email-binding OTP: %s", it.javaClass.simpleName)
+
+    throw ErrorResponseException("email_send_failed", "Failed to send verification email", INTERNAL_SERVER_ERROR)
+  }
 
   private fun unauthorized() = KeycloakError(ZetaError.UNAUTHORIZED, "unauthorized", Status.UNAUTHORIZED)
-
-  /**
-   * The e-mail change endpoints answer problem+json like the client endpoints; the registration endpoints (`bind-email`, its
-   * `resend` and `verify`) keep their `{status}` body, which the SDK already parses. Error ids of the shared OTP mechanics are
-   * mapped to problem codes here.
-   */
-  private fun KeycloakError.toProblem(): Response {
-    val code =
-        when (error) {
-          ZetaError.UNAUTHORIZED -> ProblemCode.UNAUTHORIZED
-          ZetaError.INVALID_OTP -> ProblemCode.INVALID_OTP
-          ZetaError.NO_PENDING_CHALLENGE -> ProblemCode.NO_PENDING_CHALLENGE
-          ZetaError.UNSUPPORTED_VERIFY_TYPE -> ProblemCode.UNSUPPORTED_VERIFY_TYPE
-          else -> ProblemCode.INVALID_REQUEST
-        }
-    return problem(status, code, errorDescription ?: error)
-  }
 
   override fun close() {
     // No-op
   }
-}
-
-/** Contains values for [KeycloakError.error]. */
-private object ZetaError {
-  const val INVALID_OTP = "invalid_otp"
-  const val NO_PENDING_CHALLENGE = "no_pending_challenge"
-  const val UNAUTHORIZED = "unauthorized"
-  const val UNSUPPORTED_VERIFY_TYPE = "unsupported_verify_type"
 }

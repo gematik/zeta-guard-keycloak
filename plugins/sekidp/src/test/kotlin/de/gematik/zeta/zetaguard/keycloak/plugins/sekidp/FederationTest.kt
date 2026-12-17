@@ -26,17 +26,28 @@ package de.gematik.zeta.zetaguard.keycloak.plugins.sekidp
 import de.gematik.zeta.zetaguard.keycloak.commons.ZetaGuardFunSpec
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_MTLS_HTTP_CLIENT_ID
 import de.gematik.zeta.zetaguard.keycloak.plugins.sekidp.FederationEndpoint.FEDMASTER_FETCH
+import de.gematik.zeta.zetaguard.keycloak.plugins.sekidp.FederationEndpoint.FEDMASTER_IDP_LIST
 import de.gematik.zeta.zetaguard.keycloak.plugins.sekidp.FederationEndpoint.FEDMASTER_STATEMENT
 import de.gematik.zeta.zetaguard.keycloak.plugins.sekidp.FederationEndpoint.IDP_STATEMENT
 import de.gematik.zeta.zetaguard.keycloak.plugins.sekidp.FederationEndpoint.SIGNED_JWKS
 import io.kotest.assertions.arrow.core.shouldBeLeft
 import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.longs.shouldBeLessThan
 import io.mockk.every
 import io.mockk.mockk
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.measureTime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.apache.http.HttpStatus
+import org.apache.http.HttpStatus.SC_BAD_REQUEST
+import org.apache.http.client.config.RequestConfig
 import org.apache.http.impl.client.CloseableHttpClient
 import org.apache.http.impl.client.HttpClients
 import org.keycloak.common.util.Time
@@ -70,7 +81,7 @@ class FederationTest : ZetaGuardFunSpec() {
 
           val idToken = federation.sekIdp(mock.sekIdpIssuer).shouldBeRight().verifyIdToken(mock.idToken()).shouldBeRight()
 
-          idToken.path("sub").asText() shouldBe "mock-subject"
+          idToken.subject shouldBe "mock-subject"
         }
       }
 
@@ -127,12 +138,21 @@ class FederationTest : ZetaGuardFunSpec() {
         }
       }
 
+      test("rejects the token when the vouching statement carries a claim of the wrong type") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody() + ("jwks" to "not a JWK set")))
+
+          rejectionReason(mock, federation, mock.idToken()) shouldContain "unreadable payload"
+        }
+      }
+
       test("rejects the token when the vouch request fails") {
         FederationMock().use { mock ->
           val federation = federationFor(mock)
           mock.serve(FEDMASTER_FETCH, """{"error":"not_found"}""", status = 404)
 
-          rejectionReason(mock, federation, mock.idToken()) shouldContain "is not a JWS"
+          rejectionReason(mock, federation, mock.idToken()) shouldContain "does not vouch for this issuer"
         }
       }
 
@@ -185,7 +205,7 @@ class FederationTest : ZetaGuardFunSpec() {
       test("rejects the token when the Federation Master entity statement has expired") {
         FederationMock().use { mock ->
           val federation = federationFor(mock)
-          mock.serve(FEDMASTER_STATEMENT, mock.fedmasterKey.sign(mock.defaultFedmasterStatementBody() + ("exp" to Time.currentTime() - 10)))
+          mock.serve(FEDMASTER_STATEMENT, mock.fedmasterKey.sign(mock.defaultFedmasterStatementBody() + ("exp" to Time.currentTimeSeconds() - 10)))
 
           rejectionReason(mock, federation, mock.idToken()) shouldContain "expired"
         }
@@ -194,7 +214,7 @@ class FederationTest : ZetaGuardFunSpec() {
       test("rejects the token when the signed JWK set has expired, although its signature still verifies") {
         FederationMock().use { mock ->
           val federation = federationFor(mock)
-          mock.serve(SIGNED_JWKS, mock.federationKey.sign(mock.defaultSignedJwksBody() + ("exp" to Time.currentTime() - 10)))
+          mock.serve(SIGNED_JWKS, mock.federationKey.sign(mock.defaultSignedJwksBody() + ("exp" to Time.currentTimeSeconds() - 10)))
 
           rejectionReason(mock, federation, mock.idToken()) shouldContain "expired"
         }
@@ -204,9 +224,9 @@ class FederationTest : ZetaGuardFunSpec() {
         FederationMock().use { mock ->
           val federation = federationFor(mock)
 
-          val expired = mock.idToken(claims = mapOf("exp" to Time.currentTime() - 60))
+          val expired = mock.idToken(claims = mapOf("exp" to Time.currentTimeSeconds() - 60))
 
-          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight().verifyIdToken(expired).shouldBeRight().path("sub").asText() shouldBe "mock-subject"
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight().verifyIdToken(expired).shouldBeRight().subject shouldBe "mock-subject"
         }
       }
 
@@ -278,6 +298,33 @@ class FederationTest : ZetaGuardFunSpec() {
           federation.sekIdp(mock.sekIdpIssuer).shouldBeRight().resolveEndpoints().shouldBeLeft().message shouldContain "SekIDP entity statement"
         }
       }
+
+      test("reports a non-200 answer of the SekIDP entity statement as HTTP status, not as a broken JWS, and asks again") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(IDP_STATEMENT, "<html>Not Found</html>", status = 404)
+
+          val error = federation.sekIdp(mock.sekIdpIssuer).shouldBeRight().resolveEndpoints().shouldBeLeft()
+          error.shouldBeInstanceOf<SekIDPFederationError.InvalidHttpStatus>().statusCode shouldBe 404
+          error.message shouldContain "SekIDP entity statement"
+
+          mock.serve(IDP_STATEMENT, mock.federationKey.sign(mock.defaultIdpStatementBody()))
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight().resolveEndpoints().shouldBeRight()
+        }
+      }
+
+      test("reports a non-200 answer of the signed JWK set as HTTP status and asks again") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(SIGNED_JWKS, "unavailable", status = 503)
+
+          val sekIdp = federation.sekIdp(mock.sekIdpIssuer).shouldBeRight()
+          sekIdp.verifyIdToken(mock.idToken()).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.InvalidHttpStatus>().statusCode shouldBe 503
+
+          mock.serve(SIGNED_JWKS, mock.federationKey.sign(mock.defaultSignedJwksBody()))
+          sekIdp.verifyIdToken(mock.idToken()).shouldBeRight()
+        }
+      }
     }
 
     context("key rotation (A_22861)") {
@@ -290,7 +337,7 @@ class FederationTest : ZetaGuardFunSpec() {
           val rotatedKey = FederationKey("idp-protocol-sig-2")
           mock.serve(SIGNED_JWKS, mock.federationKey.sign(mock.defaultSignedJwksBody() + ("keys" to listOf(rotatedKey.publicJwk))))
 
-          sekIdp.verifyIdToken(mock.idToken(key = rotatedKey)).shouldBeRight().path("sub").asText() shouldBe "mock-subject"
+          sekIdp.verifyIdToken(mock.idToken(key = rotatedKey)).shouldBeRight().subject shouldBe "mock-subject"
           // A_22861 names both documents.
           mock.callsTo(IDP_STATEMENT) shouldBe 2
           mock.callsTo(SIGNED_JWKS) shouldBe 2
@@ -320,13 +367,363 @@ class FederationTest : ZetaGuardFunSpec() {
     }
 
     context("vouching (A_29660)") {
+      test("rejects an idp_iss that is no valid issuer URI without asking the Federation Master") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+
+          federation.sekIdp("${mock.sekIdpIssuer}?x=1").shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.InvalidIssuer>()
+          mock.callsTo(FEDMASTER_STATEMENT) shouldBe 0
+          mock.callsTo(FEDMASTER_FETCH) shouldBe 0
+        }
+      }
+
       test("does not touch the SekIDP's own address before the Federation Master has vouched for it") {
         FederationMock().use { mock ->
           val federation = federationFor(mock)
           mock.serve(FEDMASTER_FETCH, """{"error":"not_found"}""", status = 404)
 
-          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().message shouldContain "is not a JWS"
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.Repudiated>().statusCode shouldBe HttpStatus.SC_NOT_FOUND
           mock.callsTo(IDP_STATEMENT) shouldBe 0
+        }
+      }
+    }
+
+    context("role check — the issuer must be a sectoral IdP, not just a federation member") {
+      test("rejects an issuer the Federation Master does not list as an IdP, before fetching from the issuer") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_IDP_LIST, mock.idpListJws(mock.defaultIdpListBody() + ("idp_entity" to emptyList<Any>())))
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft()
+              .shouldBeInstanceOf<SekIDPFederationError.InvalidIdp>().message shouldContain "does not list"
+          // Nothing is fetched from the issuer's own address, nor its vouching statement, once it is not a listed IdP.
+          mock.callsTo(FEDMASTER_FETCH) shouldBe 0
+          mock.callsTo(IDP_STATEMENT) shouldBe 0
+        }
+      }
+
+      test("remembers that the issuer is not a listed IdP, and does not ask again") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_IDP_LIST, mock.idpListJws(mock.defaultIdpListBody() + ("idp_entity" to emptyList<Any>())))
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.InvalidIdp>()
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.InvalidIdp>()
+
+          mock.callsTo(FEDMASTER_IDP_LIST) shouldBe 1
+        }
+      }
+
+      test("rejects an issuer the Federation Master vouches for as a relying party, not an identity provider") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          // The Federation Master's statement about the issuer carries no metadata.openid_provider: it is a relying party.
+          mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody() - "metadata"))
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft()
+              .shouldBeInstanceOf<SekIDPFederationError.InvalidIdp>().message shouldContain "openid_provider"
+        }
+      }
+
+      test("rejects a vouching statement that is about another sub than the issuer") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody() + ("sub" to "https://someone.else")))
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft()
+              .shouldBeInstanceOf<SekIDPFederationError.InvalidIdp>().message shouldContain "is about"
+        }
+      }
+
+      test("rejects a vouching statement with the wrong JWS type") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody(), extraHeaders = mapOf("typ" to "idp-list+jwt")))
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.UnsupportedHeader>().message shouldContain "typ"
+        }
+      }
+
+      test("rejects an IdP list that is not signed by the Federation Master") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          val impostor = FederationKey(mock.fedmasterKey.kid)
+          mock.serve(FEDMASTER_IDP_LIST, impostor.sign(mock.defaultIdpListBody(), extraHeaders = mapOf("typ" to "idp-list+jwt")))
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.InvalidSignature>()
+        }
+      }
+
+      test("rejects an IdP list with the wrong JWS type") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          // Signed with the default entity-statement+jwt type instead of idp-list+jwt.
+          mock.serve(FEDMASTER_IDP_LIST, mock.fedmasterKey.sign(mock.defaultIdpListBody()))
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.UnsupportedHeader>().message shouldContain "typ"
+        }
+      }
+
+      test("rejects when the Federation Master statement names no idp_list_endpoint") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          val body = mock.defaultFedmasterStatementBody().toMutableMap()
+          val metadata = (body["metadata"] as Map<*, *>).toMutableMap()
+          metadata["federation_entity"] = (metadata["federation_entity"] as Map<*, *>).filterKeys { it != "idp_list_endpoint" }
+          body["metadata"] = metadata
+          mock.serve(FEDMASTER_STATEMENT, mock.fedmasterKey.sign(body))
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().message shouldContain "idp_list_endpoint"
+        }
+      }
+    }
+
+    context("the SekIDP's own entity statement must match what FM vouched for") {
+      test("rejects a statement whose jwks are not the keys the Federation Master vouched for") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          val otherKey = FederationKey("other-federation-kid")
+          mock.serve(IDP_STATEMENT, mock.federationKey.sign(mock.defaultIdpStatementBody() + ("jwks" to mapOf("keys" to listOf(otherKey.publicJwk)))))
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight().resolveEndpoints().shouldBeLeft()
+              .shouldBeInstanceOf<SekIDPFederationError.InvalidIdp>().message shouldContain "keys other than"
+        }
+      }
+
+      test("rejects a statement issued for another subject") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(IDP_STATEMENT, mock.federationKey.sign(mock.defaultIdpStatementBody() + ("sub" to "https://someone.else")))
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight().resolveEndpoints().shouldBeLeft()
+              .shouldBeInstanceOf<SekIDPFederationError.InvalidIdp>().message shouldContain "is about"
+        }
+      }
+
+      test("rejects a statement with the wrong JWS type") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(IDP_STATEMENT, mock.federationKey.sign(mock.defaultIdpStatementBody(), extraHeaders = mapOf("typ" to "idp-list+jwt")))
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight().resolveEndpoints().shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.UnsupportedHeader>().message shouldContain "typ"
+        }
+      }
+    }
+
+    context("rejected issuers — idp_iss is chosen by the client") {
+      test("does not ask the Federation Master again about an issuer it just did not vouch for") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, """{"error":"not_found"}""", status = 404)
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.Repudiated>()
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.Repudiated>()
+
+          mock.callsTo(FEDMASTER_FETCH) shouldBe 1
+        }
+      }
+
+      test("remembers a 400 invalid_request for a sub the Federation Master cannot handle") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, """{"error":"invalid_request"}""", status = 400)
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.Repudiated>().statusCode shouldBe SC_BAD_REQUEST
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft()
+
+          mock.callsTo(FEDMASTER_FETCH) shouldBe 1
+        }
+      }
+
+      listOf(401, 403, 408, 429, 500, 502, 503, 504).forEach { status ->
+        test("does not hold HTTP $status of the fetch endpoint against the issuer") {
+          FederationMock().use { mock ->
+            val federation = federationFor(mock)
+            mock.serve(FEDMASTER_FETCH, """{"error":"temporarily_unavailable"}""", status = status)
+            federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.InvalidHttpStatus>().statusCode shouldBe status
+
+            mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody()))
+            federation.sekIdp(mock.sekIdpIssuer).shouldBeRight()
+
+            mock.callsTo(FEDMASTER_FETCH) shouldBe 2
+          }
+        }
+      }
+
+      test("does not hold a timeout of the fetch endpoint against the issuer") {
+        FederationMock().use { mock ->
+          withContext(Dispatchers.IO) { httpClient.close() }
+          httpClient = HttpClients.custom().setDefaultRequestConfig(RequestConfig.custom().setSocketTimeout(200).build()).build()
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody()), delayMillis = 1000)
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.ConnectionError>()
+
+          mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody()))
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight()
+        }
+      }
+
+      test("does not hold a vouching statement with an invalid signature against the issuer") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, FederationKey(mock.fedmasterKey.kid).sign(mock.defaultVouchBody()))
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.InvalidSignature>()
+
+          mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody()))
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight()
+        }
+      }
+
+      test("does not hold a vouching statement signed with an unknown kid against the issuer — the Federation Master may have rotated its key") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, FederationKey("rotated-kid").sign(mock.defaultVouchBody()))
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.UnknownKid>()
+
+          mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody()))
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight()
+        }
+      }
+
+      test("does not hold an expired vouching statement against the issuer") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody() + ("exp" to Time.currentTimeSeconds() - 10)))
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.Expired>()
+
+          mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody()))
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight()
+        }
+      }
+
+      test("remembers a valid vouching statement that vouches for no key") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody() + ("jwks" to mapOf("keys" to emptyList<Any>()))))
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.NoKeys>()
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.NoKeys>()
+
+          mock.callsTo(FEDMASTER_FETCH) shouldBe 1
+        }
+      }
+
+      test("names the issuer's statement, not the Federation Master's own, when it repudiates the issuer") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, """{"error":"not_found"}""", status = 404)
+
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().message shouldContain "statement about »${mock.sekIdpIssuer}«"
+        }
+      }
+
+      test("does not hold a vouching statement that is not a JWS against the issuer") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, "this-is-not-a-jws")
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.MalformedJws>()
+
+          mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody()))
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight()
+
+          mock.callsTo(FEDMASTER_FETCH) shouldBe 2
+        }
+      }
+
+      test("does not extend the rejection period while requests for the issuer keep coming") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, """{"error":"not_found"}""", status = 404)
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft()
+
+          try {
+            // Answered from the rejection cache; must not restart its expiry.
+            Time.setOffset(REJECTION_CACHE_SECONDS - 10)
+            federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.Repudiated>()
+
+            Time.setOffset(REJECTION_CACHE_SECONDS + 1)
+            mock.serve(FEDMASTER_STATEMENT, mock.fedmasterKey.sign(mock.defaultFedmasterStatementBody()))
+            mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody()))
+            mock.serve(FEDMASTER_IDP_LIST, mock.idpListJws())
+            federation.sekIdp(mock.sekIdpIssuer).shouldBeRight()
+          } finally {
+            Time.setOffset(0)
+          }
+
+          mock.callsTo(FEDMASTER_FETCH) shouldBe 2
+        }
+      }
+
+      test("asks again once the rejection has expired") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_FETCH, """{"error":"not_found"}""", status = 404)
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft()
+
+          try {
+            Time.setOffset(REJECTION_CACHE_SECONDS + 1)
+            // Signed anew: the statements issued at the mock's start may have expired by now.
+            mock.serve(FEDMASTER_STATEMENT, mock.fedmasterKey.sign(mock.defaultFedmasterStatementBody()))
+            mock.serve(FEDMASTER_FETCH, mock.fedmasterKey.sign(mock.defaultVouchBody()))
+            mock.serve(FEDMASTER_IDP_LIST, mock.idpListJws())
+            federation.sekIdp(mock.sekIdpIssuer).shouldBeRight()
+          } finally {
+            Time.setOffset(0)
+          }
+
+          mock.callsTo(FEDMASTER_FETCH) shouldBe 2
+        }
+      }
+
+      test("does not hold a failure of the Federation Master's own statement against the issuer") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_STATEMENT, "unavailable", status = 503)
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.InvalidHttpStatus>()
+
+          mock.serve(FEDMASTER_STATEMENT, mock.fedmasterKey.sign(mock.defaultFedmasterStatementBody()))
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight()
+        }
+      }
+
+      test("does not hold an expired Federation Master entity statement against the issuer") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_STATEMENT, mock.fedmasterKey.sign(mock.defaultFedmasterStatementBody() + ("exp" to Time.currentTimeSeconds() - 10)))
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.Expired>()
+
+          mock.serve(FEDMASTER_STATEMENT, mock.fedmasterKey.sign(mock.defaultFedmasterStatementBody()))
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight()
+        }
+      }
+
+      test("does not hold a Federation Master entity statement that is not a JWS against the issuer") {
+        FederationMock().use { mock ->
+          val federation = federationFor(mock)
+          mock.serve(FEDMASTER_STATEMENT, "this-is-not-a-jws")
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeLeft().shouldBeInstanceOf<SekIDPFederationError.MalformedJws>()
+
+          mock.serve(FEDMASTER_STATEMENT, mock.fedmasterKey.sign(mock.defaultFedmasterStatementBody()))
+          federation.sekIdp(mock.sekIdpIssuer).shouldBeRight()
+        }
+      }
+    }
+
+    context("concurrent lookups") {
+      test("a slow lookup for one issuer does not hold up the lookup for another") {
+        FederationMock().use { slow ->
+          FederationMock().use { fast ->
+            slow.serve(FEDMASTER_FETCH, slow.fedmasterKey.sign(slow.defaultVouchBody()), delayMillis = 3000)
+
+            coroutineScope {
+              val stalled = async(Dispatchers.IO) { federationFor(slow).sekIdp(slow.sekIdpIssuer) }
+              // Let the slow lookup get going first.
+              delay(300L.milliseconds)
+
+              measureTime { federationFor(fast).sekIdp(fast.sekIdpIssuer).shouldBeRight() }.inWholeMilliseconds shouldBeLessThan 2000
+              stalled.await().shouldBeRight()
+            }
+          }
         }
       }
     }
@@ -336,7 +733,7 @@ class FederationTest : ZetaGuardFunSpec() {
         FederationMock().use { mock ->
           val federation = federationFor(mock)
           // Shorter than MAX_CACHE_SECONDS, so only exp ends the caching.
-          mock.serve(SIGNED_JWKS, mock.federationKey.sign(mock.defaultSignedJwksBody() + ("exp" to Time.currentTime() + 30)))
+          mock.serve(SIGNED_JWKS, mock.federationKey.sign(mock.defaultSignedJwksBody() + ("exp" to Time.currentTimeSeconds() + 30)))
           val sekIdp = federation.sekIdp(mock.sekIdpIssuer).shouldBeRight()
           sekIdp.verifyIdToken(mock.idToken()).shouldBeRight()
 

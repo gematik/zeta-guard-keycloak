@@ -32,16 +32,16 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_SMCBUSER_TELE
 import de.gematik.zeta.zetaguard.keycloak.commons.server.toSpicyHash
 import de.gematik.zeta.zetaguard.keycloak.commons.toJsonWebToken
 import de.gematik.zeta.zetaguard.keycloak.plugins.token_exchange.getSMCBContext
+import jakarta.ws.rs.core.MultivaluedMap
+import org.keycloak.OAuth2Constants.SUBJECT_TOKEN
 import org.keycloak.broker.oidc.OIDCIdentityProviderConfig
 import org.keycloak.broker.provider.BrokeredIdentityContext
+import org.keycloak.events.EventBuilder
 import org.keycloak.models.KeycloakSession
 import org.keycloak.models.UserModel
-import org.keycloak.protocol.oidc.TokenExchangeContext
 
 /**
- * As of version 26.4.7, Keycloak does not implement external-to-internal token exchange in V2.
- *
- * We try to use as much as possible from the V2 OIDC provider implementation. For details, see https://www.keycloak.org/securing-apps/token-exchange
+ * For details, see https://www.keycloak.org/securing-apps/token-exchange
  *
  * Realm configuration in 11-create-smc-b-identity-provider.sh
  */
@@ -63,14 +63,14 @@ open class SMCBIdentityProvider(session: KeycloakSession, config: OIDCIdentityPr
    *
    * User information is obtained from token
    */
-  override fun exchangeExternalTokenV2Impl(tokenExchangeContext: TokenExchangeContext): BrokeredIdentityContext {
-    val subjectToken = tokenExchangeContext.params.subjectToken
+  override fun exchangeExternalImpl(event: EventBuilder, params: MultivaluedMap<String, String>): BrokeredIdentityContext {
+    val subjectToken = params.getFirst(SUBJECT_TOKEN) ?: error("Request has no subject token")
     val token = subjectToken.toJsonWebToken()
     val subject = token.subject ?: error("JWT has no subject")
     val username = subject.toSpicyHash()
     val mailaddress = mailaddress(username)
 
-    return extractIdentityFromProfile(tokenExchangeContext.event, profile(username, mailaddress, username, mailaddress, username, username)).apply {
+    return extractIdentityFromProfile(event, profile(username, mailaddress, username, mailaddress, username, username)).apply {
       contextData[EXCHANGE_PROVIDER] = config.alias
       idp = this@SMCBIdentityProvider
       modelUsername = username

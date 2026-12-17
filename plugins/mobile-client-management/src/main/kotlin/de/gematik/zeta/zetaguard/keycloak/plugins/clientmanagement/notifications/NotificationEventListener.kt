@@ -23,13 +23,13 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement.notifications
 
-import de.gematik.zeta.zetaguard.keycloak.commons.email.ClientNotifier
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailChangeNotifier
-import de.gematik.zeta.zetaguard.keycloak.commons.email.verifiedEmail
 import de.gematik.zeta.zetaguard.keycloak.commons.events.ClientRemovalReason
 import de.gematik.zeta.zetaguard.keycloak.commons.events.DETAIL_ZETA_TARGET_CLIENT_NAME
 import de.gematik.zeta.zetaguard.keycloak.commons.events.ZetaEvent
 import de.gematik.zeta.zetaguard.keycloak.commons.events.zetaEvent
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.ClientNotifier
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.EmailChangeNotifier
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.verifiedEmail
 import org.jboss.logging.Logger
 import org.keycloak.events.Details
 import org.keycloak.events.Event

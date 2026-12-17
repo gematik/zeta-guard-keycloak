@@ -21,9 +21,7 @@
  * For additional notes and disclaimer from gematik and in case of changes by gematik find details in the "Readme" file.
  * #L%
  */
-package de.gematik.zeta.zetaguard.keycloak.commons.email
+package de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement
 
-import org.keycloak.models.UserModel
-
-/** The user's email, if one is set and verified; a blank or unverified address counts as no email at all. */
-fun UserModel.verifiedEmail(): String? = email?.takeIf { it.isNotBlank() && isEmailVerified }
+/** Every request counts as sent by the PEP: for tests of what happens behind that check. */
+internal val FROM_PEP = PepCheck { true }

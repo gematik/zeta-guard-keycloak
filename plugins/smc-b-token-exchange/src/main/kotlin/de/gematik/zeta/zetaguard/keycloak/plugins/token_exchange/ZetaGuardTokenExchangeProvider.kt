@@ -36,6 +36,7 @@ import de.gematik.zeta.zetaguard.keycloak.commons.OcspConfig
 import de.gematik.zeta.zetaguard.keycloak.commons.OcspUtil
 import de.gematik.zeta.zetaguard.keycloak.commons.ProfessionOidValidator
 import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.AttestationType
+import de.gematik.zeta.zetaguard.keycloak.commons.orElseUnknown
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.toOpaDeviceInfo
 import de.gematik.zeta.zetaguard.keycloak.commons.secondsToLocalDateTime
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_STATEMENT_DATA
@@ -73,11 +74,11 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.validateCertificateChai
 import de.gematik.zeta.zetaguard.keycloak.commons.server.validateCertificateSignature
 import de.gematik.zeta.zetaguard.keycloak.commons.toAccessToken
 import de.gematik.zeta.zetaguard.keycloak.plugins.VALID_POSTURE_TYPES
-import de.gematik.zeta.zetaguard.keycloak.plugins.ZetaGuardTokenManager
 import de.gematik.zeta.zetaguard.keycloak.plugins.checkPostureType
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientDisabled
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.convertToJWKS
+import de.gematik.zeta.zetaguard.keycloak.plugins.createRetryAfterHeader
 import de.gematik.zeta.zetaguard.keycloak.plugins.createToken
 import de.gematik.zeta.zetaguard.keycloak.plugins.createTokenVerifier
 import de.gematik.zeta.zetaguard.keycloak.plugins.extractPublicKey
@@ -95,7 +96,6 @@ import de.gematik.zeta.zetaguard.keycloak.plugins.invalidScope
 import de.gematik.zeta.zetaguard.keycloak.plugins.invalidSubject
 import de.gematik.zeta.zetaguard.keycloak.plugins.invalidToken
 import de.gematik.zeta.zetaguard.keycloak.plugins.logInvalidAuthorizationCodes
-import de.gematik.zeta.zetaguard.keycloak.plugins.mapToCorsException
 import de.gematik.zeta.zetaguard.keycloak.plugins.missingClientData
 import de.gematik.zeta.zetaguard.keycloak.plugins.missingClientState
 import de.gematik.zeta.zetaguard.keycloak.plugins.nonce.lookupNonceProviderFactory
@@ -105,6 +105,7 @@ import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OpaGateInput
 import de.gematik.zeta.zetaguard.keycloak.plugins.parseClaim
 import de.gematik.zeta.zetaguard.keycloak.plugins.readCertificate
 import de.gematik.zeta.zetaguard.keycloak.plugins.resolveAudiences
+import de.gematik.zeta.zetaguard.keycloak.plugins.toCorsException
 import de.gematik.zeta.zetaguard.keycloak.plugins.tokenSigningUnavailable
 import de.gematik.zeta.zetaguard.keycloak.plugins.trust.TrustMaterial
 import de.gematik.zeta.zetaguard.keycloak.plugins.unexpectedError
@@ -183,8 +184,6 @@ open class ZetaGuardTokenExchangeProvider internal constructor(
    * point.
    */
   override fun tokenExchange(): Response {
-    // Override value, in order to implement org.keycloak.protocol.oidc.mappers.OIDCRefreshTokenMapper feature
-    tokenManager = ZetaGuardTokenManager()
     tagRequestSpan()
 
     return checkIntegrityProvider(ZetaGuardTokenExchangeContext(this))
@@ -201,7 +200,7 @@ open class ZetaGuardTokenExchangeProvider internal constructor(
         .flatMap { checkOPAPolicies(it) }
         .flatMap { exchangeExternalToken(it) }
         .onLeft { logInvalidAuthorizationCodes(error = it) }
-        .getOrElse { throw mapToCorsException(it, context().cors, context().event) }
+        .getOrElse { throw it.toCorsException(context().cors, context().event) }
   }
 
   /**
@@ -235,13 +234,6 @@ open class ZetaGuardTokenExchangeProvider internal constructor(
     return true
   }
 
-  /**
-   * We refer to the new token exchange standard implementation
-   *
-   * @see [org.keycloak.broker.oidc.AbstractOAuth2IdentityProvider.exchangeExternal]
-   */
-  override fun getVersion(): Int = 2
-
   override fun getTargetAudienceClients(): List<ClientModel> = emptyList()
 
   override fun checkRequestedAudiences(responseBuilder: TokenManager.AccessTokenResponseBuilder) = Unit
@@ -263,8 +255,10 @@ open class ZetaGuardTokenExchangeProvider internal constructor(
    * Verify that the given certificate from the "x5c" header is signed by an issuer from the given trust store.
    *
    * The method finds the issuer certificate in the keystore, validates the signature of the leaf certificate and verifies the certificate chain.
+   *
+   * `internal` only to be visible for testing.
    */
-  private fun verifyCertificate(context: ZetaGuardTokenExchangeContext) =
+  internal fun verifyCertificate(context: ZetaGuardTokenExchangeContext) =
       either {
         val certificate = context.certificate
         val issuerCertificate = trustMaterial.smcb.findIssuerCertificate(certificate)
@@ -337,7 +331,7 @@ open class ZetaGuardTokenExchangeProvider internal constructor(
   private fun checkIntegrityProvider(context: ZetaGuardTokenExchangeContext): KeycloakValidation = either {
     if (integrityProviderService.isIntegrityProviderEnabled()) {
       ensure(integrityProviderService.isIntegrityProviderRunning()) {
-        KeycloakError(SERVER_ERROR, "Integrity provider is not (yet) running", Response.Status.SERVICE_UNAVAILABLE)
+        KeycloakError(SERVER_ERROR, "Integrity provider is not (yet) running", Response.Status.SERVICE_UNAVAILABLE, createRetryAfterHeader())
       }
     }
 
@@ -460,7 +454,7 @@ open class ZetaGuardTokenExchangeProvider internal constructor(
         context.opaScopes = scopes
 
         val ipAddress = context.clientIP
-        context.previousIpAddress = clientData.clientIP ?: "Unknown"
+        context.previousIpAddress = clientData.clientIP.orElseUnknown()
 
         context.authenticationMethodsReferences =
             listOf(AMR_TELEMATIK_SMCB) + (formParams[OAuth2Constants.AUTHENTICATOR_METHOD_REFERENCE] ?: emptyList())

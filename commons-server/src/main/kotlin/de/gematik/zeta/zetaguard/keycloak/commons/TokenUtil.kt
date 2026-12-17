@@ -66,3 +66,5 @@ fun JsonWebToken.expirationDate(ttl: Duration) {
 fun JsonWebToken.issuedAt(): LocalDateTime = iat.secondsToLocalDateTime()
 
 fun Long.secondsToLocalDateTime(): LocalDateTime = Instant.ofEpochSecond(this).atZone(ZoneId.systemDefault()).toLocalDateTime()
+
+fun String?.orElseUnknown() = this ?: "Unknown"

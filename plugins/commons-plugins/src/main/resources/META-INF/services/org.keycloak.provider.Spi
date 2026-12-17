@@ -1,1 +1,3 @@
 de.gematik.zeta.zetaguard.keycloak.plugins.trust.TrustMaterialSpi
+de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.RateLimitSpi
+de.gematik.zeta.zetaguard.keycloak.plugins.email.EmailOTPSpi

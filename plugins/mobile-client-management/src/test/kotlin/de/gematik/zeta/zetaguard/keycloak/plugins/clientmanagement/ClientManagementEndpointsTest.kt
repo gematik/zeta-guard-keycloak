@@ -23,7 +23,6 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement
 
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPService
 import de.gematik.zeta.zetaguard.keycloak.commons.events.ClientRemovalReason
 import de.gematik.zeta.zetaguard.keycloak.commons.events.DETAIL_ZETA_TARGET_CLIENT_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.events.DETAIL_ZETA_USER
@@ -41,6 +40,7 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardUserData
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.EmailOTPService
 import de.gematik.zeta.zetaguard.keycloak.plugins.revocation.revokeClientSessions
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
@@ -81,6 +81,7 @@ class ClientManagementEndpointsTest :
     lateinit var clients: ClientProvider
     lateinit var transactionManager: KeycloakTransactionManager
     lateinit var session: KeycloakSession
+    lateinit var otpService: EmailOTPService
 
     fun header(clientId: String = CALLER_ID): String =
         Base64.getUrlEncoder()
@@ -103,7 +104,7 @@ class ClientManagementEndpointsTest :
           every { this@mockk.name } returns name
         }.also { every { clients.getClientByClientId(realm, clientId) } returns it }
 
-    fun provider() = ZetaEmailBindingResourceProvider(session)
+    fun provider(pepCheck: PepCheck = FROM_PEP) = ZetaEmailBindingResourceProvider(session, pepCheck)
 
     beforeTest {
       userData = ZetaGuardUserData(USER_NAME, currentTime(), currentTime())
@@ -138,8 +139,7 @@ class ClientManagementEndpointsTest :
       justRun { fireClientRemoved(any(), any(), any(), any(), any(), any()) }
       mockkStatic(SESSION_REVOCATION)
       every { revokeClientSessions(any(), any(), any()) } returns listOf("sid-1")
-      mockkObject(EmailOTPService)
-      justRun { EmailOTPService.invalidate(any(), any()) }
+      otpService = session.stubEmailOTPService()
     }
 
     afterTest { unmockkAll() }
@@ -162,6 +162,18 @@ class ClientManagementEndpointsTest :
 
       response.status shouldBe 401
       response.mediaType.toString() shouldBe MediaTypes.PROBLEM_JSON
+    }
+
+    "a forged header in a request the PEP did not send neither lists nor deletes" {
+      clientData(SIBLING_ID)
+      keycloakClient(CALLER_ID, "My phone")
+      keycloakClient(SIBLING_ID, null)
+
+      provider(PepCheck.NONE).listClients(header()).status shouldBe 401
+      provider(PepCheck.NONE).deleteClient(header(), SIBLING_ID).status shouldBe 401
+
+      verify(exactly = 0) { anyConstructed<ZetaGuardDataService>().deleteClientData(any()) }
+      verify(exactly = 0) { clients.removeClient(any(), any()) }
     }
 
     "a zeta client without Keycloak client is skipped" {
@@ -198,7 +210,7 @@ class ClientManagementEndpointsTest :
         revokeClientSessions(session, realm, sibling)
         clients.removeClient(realm, "internal-$SIBLING_ID")
         anyConstructed<ZetaGuardDataService>().deleteClientData(SIBLING_ID)
-        EmailOTPService.invalidate(session, SIBLING_ID)
+        otpService.invalidate(SIBLING_ID)
         fireClientRemoved(session, realm, USER_ID, SIBLING_ID, "Old phone", ClientRemovalReason.USER_REQUEST)
       }
       verify { SecurityEventLogger.logClientDeleted(SIBLING_ID, "user_request") }

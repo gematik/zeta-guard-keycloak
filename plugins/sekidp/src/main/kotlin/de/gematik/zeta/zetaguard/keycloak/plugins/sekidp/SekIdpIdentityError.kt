@@ -29,7 +29,7 @@ import org.keycloak.representations.IDToken
 /**
  * Why mapping the SekIDP's verified ID token onto a local identity fails (A_29672).
  *
- * Distinct from [SekIdpFederationError]: the token's signature and issuer are already established by then — this is about the
+ * Distinct from [SekIDPFederationError]: the token's signature and issuer are already established by then — this is about the
  * claims its content is expected to carry, and about the session state without which no token can be attributed at all.
  */
 sealed interface SekIdpIdentityError {

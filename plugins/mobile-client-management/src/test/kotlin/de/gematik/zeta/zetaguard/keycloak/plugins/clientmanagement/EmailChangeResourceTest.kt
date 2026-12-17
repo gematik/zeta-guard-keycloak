@@ -90,7 +90,7 @@ class EmailChangeResourceTest :
       afterTest { unmockkAll() }
 
       "a request without the PEP header is rejected with 401 unauthorized before anything else runs" {
-        val response = EmailChangeResource(session).changeEmail(null, EmailChangeRequest())
+        val response = EmailChangeResource(session, FROM_PEP).changeEmail(null, EmailChangeRequest())
 
         response.status shouldBe 401
         response.mediaType.toString() shouldBe MediaTypes.PROBLEM_JSON
@@ -98,15 +98,24 @@ class EmailChangeResourceTest :
         verify(exactly = 0) { anyConstructed<EmailChangeHandler>().handle(any(), any()) }
       }
 
+      "valid client data in a request the PEP did not send is rejected with 401 unauthorized" {
+        every { realm.getClientByClientId("mobile-client") } returns client
+
+        val response = EmailChangeResource(session, PepCheck.NONE).changeEmail(clientData("mobile-client"), EmailChangeRequest())
+
+        response.status shouldBe 401
+        verify(exactly = 0) { anyConstructed<EmailChangeHandler>().handle(any(), any()) }
+      }
+
       "an unparsable header is rejected with 401 unauthorized" {
-        val response = EmailChangeResource(session).changeEmail("garbage", EmailChangeRequest())
+        val response = EmailChangeResource(session, FROM_PEP).changeEmail("garbage", EmailChangeRequest())
 
         response.status shouldBe 401
         response.entityMap()["code"] shouldBe ProblemCode.UNAUTHORIZED.value
       }
 
       "client data whose client_id is not a registered client is rejected with 401 unauthorized" {
-        val response = EmailChangeResource(session).changeEmail(clientData("nobody"), EmailChangeRequest())
+        val response = EmailChangeResource(session, FROM_PEP).changeEmail(clientData("nobody"), EmailChangeRequest())
 
         response.status shouldBe 401
         response.entityMap()["code"] shouldBe ProblemCode.UNAUTHORIZED.value
@@ -116,14 +125,14 @@ class EmailChangeResourceTest :
       "a disabled client is rejected with 401 unauthorized" {
         every { realm.getClientByClientId("mobile-client") } returns mockk { every { isEnabled } returns false }
 
-        EmailChangeResource(session).changeEmail(clientData("mobile-client"), EmailChangeRequest()).status shouldBe 401
+        EmailChangeResource(session, FROM_PEP).changeEmail(clientData("mobile-client"), EmailChangeRequest()).status shouldBe 401
       }
 
       "the client_id of the forwarded client data selects the client data handed to the handler" {
         every { realm.getClientByClientId("mobile-client") } returns client
         val request = EmailChangeRequest()
 
-        val response = EmailChangeResource(session).changeEmail(clientData("mobile-client"), request)
+        val response = EmailChangeResource(session, FROM_PEP).changeEmail(clientData("mobile-client"), request)
 
         response.status shouldBe 202
         verify { anyConstructed<EmailChangeHandler>().handle(mobileClientData, request) }

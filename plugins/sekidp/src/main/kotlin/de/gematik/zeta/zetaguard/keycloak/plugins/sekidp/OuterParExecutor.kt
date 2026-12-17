@@ -23,6 +23,9 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.sekidp
 
+import de.gematik.zeta.zetaguard.keycloak.commons.server.OUTER_PAR_PROVIDER_ID
+import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_PARAM_IDP_ISS
+import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_PARAM_OIDC_REDIRECT_URI
 import org.keycloak.Config
 import org.keycloak.OAuth2Constants.CODE_CHALLENGE
 import org.keycloak.OAuth2Constants.CODE_CHALLENGE_METHOD
@@ -43,9 +46,6 @@ import org.keycloak.services.clientpolicy.ClientPolicyException
 import org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProvider
 import org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProviderFactory
 
-private const val SEKIDP_PARAM_IDP_ISS = "idp_iss"
-private const val SEKIDP_PARAM_OIDC_REDIRECT_URI = "oidc_redirect_uri"
-
 // Keycloak's PAR endpoint already authenticates the client, requires response_type and validates the values of
 // redirect_uri, scope and PKCE, but treats these parameters as optional.
 private val REQUIRED_PAR_PARAMS =
@@ -53,8 +53,7 @@ private val REQUIRED_PAR_PARAMS =
 
 /** the outer PAR must carry everything the SekIDP flow needs */
 class OuterParExecutor(private val session: KeycloakSession) : ClientPolicyExecutorProvider<ClientPolicyExecutorConfigurationRepresentation> {
-
-  override fun getProviderId(): String = OuterParExecutorFactory.PROVIDER_ID
+  override fun getProviderId(): String = OUTER_PAR_PROVIDER_ID
 
   override fun executeOnEvent(context: ClientPolicyContext) {
     if (context.event != PUSHED_AUTHORIZATION_REQUEST) return
@@ -62,10 +61,18 @@ class OuterParExecutor(private val session: KeycloakSession) : ClientPolicyExecu
     val params = parContext.requestParameters
 
     val missing = REQUIRED_PAR_PARAMS.filter { params.getFirst(it).isNullOrBlank() }
-    if (missing.isNotEmpty()) throw ClientPolicyException(INVALID_REQUEST, "Missing parameter: ${missing.joinToString()}")
+    if (missing.isNotEmpty()) {
+      throw ClientPolicyException(INVALID_REQUEST, "Missing parameter: ${missing.joinToString()}")
+    }
 
     if (params.getFirst(CODE_CHALLENGE_METHOD) != PKCE_METHOD_S256) {
       throw ClientPolicyException(INVALID_REQUEST, "$CODE_CHALLENGE_METHOD must be $PKCE_METHOD_S256")
+    }
+
+    val issuer = params.getFirst(SEKIDP_PARAM_IDP_ISS).trim()
+
+    if (!issuer.isValidIssuer()) {
+      throw ClientPolicyException(INVALID_REQUEST, "Invalid parameter: $SEKIDP_PARAM_IDP_ISS")
     }
 
     if (RedirectUtils.verifyRedirectUri(session, params.getFirst(SEKIDP_PARAM_OIDC_REDIRECT_URI), parContext.client) == null) {
@@ -75,12 +82,9 @@ class OuterParExecutor(private val session: KeycloakSession) : ClientPolicyExecu
 }
 
 class OuterParExecutorFactory : ClientPolicyExecutorProviderFactory {
-
-  companion object {
-    const val PROVIDER_ID = "zeta-outer-par"
-  }
-
   override fun create(session: KeycloakSession): ClientPolicyExecutorProvider<*> = OuterParExecutor(session)
+
+  override fun getId(): String = OUTER_PAR_PROVIDER_ID
 
   override fun init(config: Config.Scope) {
     // no config to read
@@ -93,8 +97,6 @@ class OuterParExecutorFactory : ClientPolicyExecutorProviderFactory {
   override fun close() {
     // nothing to clean up
   }
-
-  override fun getId(): String = PROVIDER_ID
 
   override fun getHelpText(): String = "Rejects an outer PAR lacking a parameter of the SekIDP flow."
 

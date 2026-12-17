@@ -51,8 +51,6 @@ import org.keycloak.representations.idm.OAuth2ErrorRepresentation
 import org.keycloak.services.CorsErrorResponseException
 import org.keycloak.services.cors.Cors
 
-internal const val RETRY_AFTER_SECONDS = 30
-
 internal const val HSM_UNAVAILABLE_FQCN = "de.gematik.zeta.zetaguard.keycloak.plugins.hsm.tokensigning.HSMUnavailableException"
 
 /**
@@ -61,7 +59,7 @@ internal const val HSM_UNAVAILABLE_FQCN = "de.gematik.zeta.zetaguard.keycloak.pl
  * [TEMPORARILY_UNAVAILABLE]; the detailed cause stays in server logs and the Keycloak event.
  */
 internal fun tokenSigningUnavailable(throwable: Throwable): KeycloakError =
-    KeycloakError(TEMPORARILY_UNAVAILABLE, "Token signing temporarily unavailable", SERVICE_UNAVAILABLE).also {
+    KeycloakError(TEMPORARILY_UNAVAILABLE, "Token signing temporarily unavailable", SERVICE_UNAVAILABLE, createRetryAfterHeader()).also {
       logger.warn(it.toString(), throwable)
     }
 
@@ -138,18 +136,15 @@ internal fun logInvalidAuthorizationCodes(error: KeycloakError) {
   }
 }
 
-fun mapToCorsException(e: KeycloakError, cors: Cors, event: EventBuilder): WebApplicationException {
-  val builder = Response.status(e.statusCode)
-      .entity(OAuth2ErrorRepresentation(e.error, e.errorDescription))
+fun KeycloakError.toCorsException(cors: Cors, event: EventBuilder): WebApplicationException {
+  val builder = Response.status(statusCode)
+      .entity(OAuth2ErrorRepresentation(error, errorDescription))
       .type(MediaType.APPLICATION_JSON_TYPE)
-  if (e.statusCode == SERVICE_UNAVAILABLE.statusCode) {
-    builder.header("Retry-After", RETRY_AFTER_SECONDS.toString())
-  }
 
-  e.responseHeaders.forEach { (name, value) -> builder.header(name, value) }
+  responseHeaders.forEach { (name, value) -> builder.header(name, value) }
 
-  event.detail(Details.REASON, e.errorDescription)
-  event.error(e.error)
+  event.detail(Details.REASON, errorDescription)
+  event.error(error)
 
   return WebApplicationException(cors.add(builder))
 }
