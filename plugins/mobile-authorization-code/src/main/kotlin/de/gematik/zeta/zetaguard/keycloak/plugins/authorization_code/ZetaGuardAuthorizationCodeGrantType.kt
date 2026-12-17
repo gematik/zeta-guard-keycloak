@@ -37,7 +37,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.isSuccessStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.server.permitMobileIssuance
 import de.gematik.zeta.zetaguard.keycloak.commons.server.rememberLastClientIp
 import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
-import de.gematik.zeta.zetaguard.keycloak.plugins.ZetaGuardTokenManager
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
 import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOtpMailer
@@ -68,19 +67,6 @@ private val logger: Logger = Logger.getLogger(ZetaGuardAuthorizationCodeGrantTyp
 
 class ZetaGuardAuthorizationCodeGrantType(private val opaConfig: OPAConfig = OPAConfig()) : AuthorizationCodeGrantType() {
   private var issuance: Issuance = Issuance.Passthrough
-
-  /**
-   * Replace Keycloak's TokenManager after every context bind.
-   *
-   * [AuthorizationCodeGrantType.process] always calls [setContext], which assigns
-   * `tokenManager` from the request context. Setting it only in [process] would be
-   * overwritten by `super.process`. [ZetaGuardTokenManager] runs OIDCRefreshTokenMapper
-   * so PDP TTLs (A_28527) reach the refresh token, not only the access token.
-   */
-  override fun setContext(context: OAuth2GrantType.Context) {
-    super.setContext(context)
-    tokenManager = ZetaGuardTokenManager()
-  }
 
   override fun process(context: OAuth2GrantType.Context): Response {
     setContext(context)

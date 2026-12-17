@@ -51,7 +51,7 @@ class AdminEventLogVerificationTest : AbstractAdminEventLoggerTest() {
         val session = entityManager.unwrap(Session::class.java)
 
         session.doWork { connection ->
-          connection.createStatement().executeUpdate("UPDATE admin_event_log SET previous_hash = 'manipulatedHash' WHERE id = '${log2.id}'")
+          connection.createStatement().executeUpdate("UPDATE ADMIN_EVENT_LOG SET previous_hash = 'manipulatedHash' WHERE id = '${log2.id}'")
         }
 
         newTransaction()
@@ -66,7 +66,7 @@ class AdminEventLogVerificationTest : AbstractAdminEventLoggerTest() {
         val session = entityManager.unwrap(Session::class.java)
 
         session.doWork { connection ->
-          connection.createStatement().executeUpdate("UPDATE admin_event_log SET event_data = 'new content' WHERE id = '${log3.id}'")
+          connection.createStatement().executeUpdate("UPDATE ADMIN_EVENT_LOG SET event_data = 'new content' WHERE id = '${log3.id}'")
         }
 
         newTransaction()

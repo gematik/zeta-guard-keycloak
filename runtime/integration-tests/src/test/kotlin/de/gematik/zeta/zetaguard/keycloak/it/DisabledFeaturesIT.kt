@@ -58,6 +58,7 @@ class DisabledFeaturesIT : ZetaGuardFunSpecIT() {
             "device-flow" to { post(uri("/realms/{realm-name}/device")) },
             "ciba" to { post(uri("/realms/{realm-name}/protocol/openid-connect/ext/ciba/auth")) },
             "authorization" to { get(uri("/realms/{realm-name}/.well-known/uma2-configuration")) },
+            "saml" to { post(uri("/realms/{realm-name}/protocol/saml")) },
         )
         .forEach { (feature, request) ->
           test("Endpoints of disabled feature '$feature' are not available") {

@@ -40,14 +40,16 @@ import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardExpirationService
 import de.gematik.zeta.zetaguard.keycloak.plugins.token_exchange.getSMCBContext
+import jakarta.ws.rs.core.MultivaluedMap
+import org.keycloak.OAuth2Constants.SUBJECT_TOKEN
 import org.keycloak.broker.oidc.OIDCIdentityProvider
 import org.keycloak.broker.oidc.OIDCIdentityProviderConfig
 import org.keycloak.broker.provider.BrokeredIdentityContext
+import org.keycloak.events.EventBuilder
 import org.keycloak.models.KeycloakSession
 import org.keycloak.models.RealmModel
 import org.keycloak.models.UserModel
 import org.keycloak.models.cache.CachedUserModel
-import org.keycloak.protocol.oidc.TokenExchangeContext
 import org.keycloak.services.clientregistration.ClientRegistrationException
 
 private val MAX_CLIENTS = System.getenv(ENV_MAX_CLIENTS) ?: "256"
@@ -80,14 +82,14 @@ open class SMCBIdentityProvider(session: KeycloakSession, config: OIDCIdentityPr
    *
    * User information is obtained from token
    */
-  override fun exchangeExternalTokenV2Impl(tokenExchangeContext: TokenExchangeContext): BrokeredIdentityContext {
-    val subjectToken = tokenExchangeContext.params.subjectToken
+  override fun exchangeExternalImpl(event: EventBuilder, params: MultivaluedMap<String, String>): BrokeredIdentityContext {
+    val subjectToken = params.getFirst(SUBJECT_TOKEN) ?: error("Request has no subject token")
     val token = subjectToken.toJsonWebToken()
     val subject = token.subject ?: error("JWT has no subject")
     val username = subject.toSpicyHash()
     val mailaddress = mailaddress(username)
 
-    return extractIdentityFromProfile(tokenExchangeContext.event, profile(username, mailaddress, username, mailaddress, username, username)).apply {
+    return extractIdentityFromProfile(event, profile(username, mailaddress, username, mailaddress, username, username)).apply {
       contextData[EXCHANGE_PROVIDER] = config.alias
       idp = this@SMCBIdentityProvider
       modelUsername = username

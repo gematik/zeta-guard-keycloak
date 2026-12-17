@@ -125,6 +125,9 @@ class SekIDPIdentityProvider(
   /** A decoded entity statement body, cached until [validUntil]. */
   private data class CachedStatement(val body: JsonNode, val validUntil: Int)
 
+  /** The issuers the Federation Master lists as sectoral IDPs, cached until [validUntil]. */
+  private data class CachedIdpList(val issuers: Set<String>, val validUntil: Int)
+
   /** SekIDP endpoints taken from the IDP's entity statement, verified against [trustedIdpKeys]. */
   private data class SekIDPEndpoints(
       val pushedAuthorizationRequestEndpoint: String,
@@ -236,6 +239,46 @@ class SekIDPIdentityProvider(
           ?.asText()
         ?: throw IdentityBrokerException("Federation Master entity statement of »$fedmasterUrl« has no metadata.federation_entity.federation_fetch_endpoint")
 
+  // The Federation Master publishes its IdP-list endpoint as an absolute URL and it is used exactly as published.
+  private fun fedmasterIdpListEndpoint(fedmasterUrl: String): String =
+      fedmasterStatement(fedmasterUrl)
+          .path("metadata")
+          .path("federation_entity")
+          .path("idp_list_endpoint")
+          .takeIf { it.isTextual }
+          ?.asText()
+        ?: throw IdentityBrokerException("Federation Master entity statement of »$fedmasterUrl« has no metadata.federation_entity.idp_list_endpoint")
+
+  /**
+   * The issuers the Federation Master lists as sectoral IDPs, from its signed `idp_list`.
+   * An issuer absent from it is not an IDP, whatever its own statement claims.
+   */
+  private fun fedmasterIdpList(fedmasterUrl: String, fedmasterIssuer: String): Set<String> {
+    idpListCache?.takeIf { it.validUntil > Time.currentTime() }?.let {
+      return it.issuers
+    }
+
+    synchronized(idpListLock) {
+      idpListCache?.takeIf { it.validUntil > Time.currentTime() }?.let {
+        return it.issuers
+      }
+
+      val what = "Federation Master IdP list of »$fedmasterUrl«"
+      val list = sekIdpHttpClient.doGet(fedmasterIdpListEndpoint(fedmasterUrl)).asString()
+      val body = verifyAndDecode(list, fedmasterSigningKeys(fedmasterUrl), what)
+
+      val listIssuer = body.path("iss").takeIf { it.isTextual }?.asText()?.trimEnd('/')
+      if (listIssuer != fedmasterIssuer.trimEnd('/')) {
+        throw IdentityBrokerException("$what is issued by »$listIssuer«, not the Federation Master »$fedmasterIssuer«")
+      }
+
+      val issuers = body.path("idp_entity").mapNotNull { it.path("iss").takeIf { n -> n.isTextual }?.asText()?.trimEnd('/') }.toSet()
+      val expiresAt = body.path("exp").asLong(0)
+      idpListCache = CachedIdpList(issuers, minOf(expiresAt, (Time.currentTime() + ENDPOINT_CACHE_MAX_SECONDS).toLong()).toInt())
+      return issuers
+    }
+  }
+
   private fun trustedIdpKeys(fedmasterUrl: String, issuer: String): Map<String, JWK> {
     trustedIdpKeyCache[issuer]?.takeIf { it.validUntil > Time.currentTime() }?.let {
       return it.keysByKid
@@ -249,14 +292,35 @@ class SekIDPIdentityProvider(
       val fedmasterIssuer =
           fedmasterStatement(fedmasterUrl).path("iss").takeIf { it.isTextual }?.asText()
             ?: throw IdentityBrokerException("Federation Master entity statement of »$fedmasterUrl« has no iss")
+
+      // Federation Master must list the issuer as a sectoral IDP before anything is fetched from it.
+      if (issuer.trimEnd('/') !in fedmasterIdpList(fedmasterUrl, fedmasterIssuer)) {
+        throw IdentityBrokerException("Federation Master IdP list of »$fedmasterUrl« does not list »$issuer« as a sectoral identity provider")
+      }
+
+      val what = "Federation Master's statement about »$issuer«"
       val statement = sekIdpHttpClient.doGet(fedmasterFetchEndpoint(fedmasterUrl))
           .param("iss", fedmasterIssuer)
           .param("sub", issuer)
           .asString()
-      val body = verifyAndDecode(statement, fedmasterSigningKeys(fedmasterUrl), "Federation Master's statement about »$issuer«")
+      val body = verifyAndDecode(statement, fedmasterSigningKeys(fedmasterUrl), what)
+
+      // The statement must be the Federation Master's, about this issuer, vouching for it as an IDP.
+      val statementIssuer = body.path("iss").takeIf { it.isTextual }?.asText()?.trimEnd('/')
+      if (statementIssuer != fedmasterIssuer.trimEnd('/')) {
+        throw IdentityBrokerException("$what is issued by »$statementIssuer«, not the Federation Master »$fedmasterIssuer«")
+      }
+      val statementSubject = body.path("sub").takeIf { it.isTextual }?.asText()?.trimEnd('/')
+      if (statementSubject != issuer.trimEnd('/')) {
+        throw IdentityBrokerException("$what is about »$statementSubject«, not »$issuer«")
+      }
+      if (!body.path("metadata").path("openid_provider").isObject) {
+        throw IdentityBrokerException("$what is not vouched for as an identity provider (no metadata.openid_provider)")
+      }
+
       val keysByKid = parseJwks(body.path("jwks"))
       if (keysByKid.isEmpty()) {
-        throw IdentityBrokerException("Federation Master's statement about »$issuer« carries no jwks")
+        throw IdentityBrokerException("$what carries no jwks")
       }
       val expiresAt = body.path("exp").asLong(0)
       trustedIdpKeyCache[issuer] =
@@ -278,7 +342,22 @@ class SekIDPIdentityProvider(
 
       val statement = sekIdpHttpClient.doGet("$issuer/.well-known/openid-federation").asString()
       val trustedKeys = trustedIdpKeys(fedmasterUrl(), issuer)
-      val body = verifyAndDecode(statement, trustedKeys, "SekIDP entity statement of »$issuer«")
+      val what = "SekIDP entity statement of »$issuer«"
+      val body = verifyAndDecode(statement, trustedKeys, what)
+
+      // The SekIDP's own statement must be self-issued and carry exactly the keys the FM vouched for.
+      val declaredIssuer = body.path("iss").takeIf { it.isTextual }?.asText()?.trimEnd('/')
+      if (declaredIssuer != issuer.trimEnd('/')) {
+        throw IdentityBrokerException("$what is issued by »$declaredIssuer«, not »$issuer«")
+      }
+      val declaredSubject = body.path("sub").takeIf { it.isTextual }?.asText()?.trimEnd('/')
+      if (declaredSubject != issuer.trimEnd('/')) {
+        throw IdentityBrokerException("$what is about »$declaredSubject«, not the issuer »$issuer«")
+      }
+      if (parseJwks(body.path("jwks")).keys != trustedKeys.keys) {
+        throw IdentityBrokerException("$what carries keys other than the ones the Federation Master vouched for")
+      }
+
       val openidProvider = body.path("metadata").path("openid_provider")
       fun endpoint(name: String): String =
           openidProvider.path(name).takeIf { it.isTextual }?.asText()
@@ -571,6 +650,10 @@ class SekIDPIdentityProvider(
     /** There is exactly one Federation Master — a single cached value, not a map keyed by URL. */
     @Volatile private var fedmasterStatementCache: CachedStatement? = null
     private val fedmasterStatementLock = Any()
+
+    /** The Federation Master's signed IdP list — like its entity statement, a single cached value. */
+    @Volatile private var idpListCache: CachedIdpList? = null
+    private val idpListLock = Any()
 
     /** Per sectoral IDP (`issuer`) — several of these ARE expected once more SekIDPs are configured. */
     private val endpointCache = ConcurrentHashMap<String, SekIDPEndpoints>()

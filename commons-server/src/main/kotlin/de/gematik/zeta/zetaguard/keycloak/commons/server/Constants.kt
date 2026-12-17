@@ -36,6 +36,8 @@ const val ATTRIBUTE_CLIENT_ASSESSMENT_DATA = "zetaguard.clientData"
 const val ATTRIBUTE_CLIENT_STATEMENT_DATA = "zetaguard.clientStatement"
 // Epoch seconds at which the session ends: exp of the first refresh token after full authentication (A_25662)
 const val ATTRIBUTE_SESSION_END = "zetaguard.session.end"
+const val ATTRIBUTE_CLIENT_REGISTRATION_DATA = "zetaguard.client.registration_data"
+const val ATTRIBUTE_REQUESTED_SCOPES = "zetaguard.refresh.requested_scopes"
 
 const val ATTRIBUTE_CLIENT_STATEMENT_RAW = "zetaguard.client_statement_raw"
 
@@ -116,6 +118,7 @@ const val SEKIDP_MTLS_HTTP_CLIENT_ID = "zeta-sekidp-mtls"
 const val OPA_HTTP_CLIENT_ID = "zeta-opa-http-client"
 const val OCSP_HTTP_CLIENT_ID = "zeta-ocsp-http-client"
 const val KEYCLOAK_HTTP_CLIENT_ID = "default"
+const val REFRESH_TOKEN_PROVIDER_ID = "zeta-guard-refresh-token-provider"
 
 val KEYCLOAK_DEFAULT_HTTP_SPI_NAME: String = HttpClientSpi().name
 

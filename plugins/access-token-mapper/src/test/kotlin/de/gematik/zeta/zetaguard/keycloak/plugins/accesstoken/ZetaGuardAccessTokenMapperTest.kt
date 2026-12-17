@@ -96,7 +96,7 @@ class ZetaGuardAccessTokenMapperTest : FunSpec() {
       mockkStatic("de.gematik.zeta.zetaguard.keycloak.commons.server.EncodingUtilKt")
       every { currentTime() } returns LocalDateTime.of(2026, 1, 1, 0, 0, 0)
 
-      val token = RefreshToken(AccessToken()).apply { exp(1L) }
+      val token = RefreshToken(AccessToken(), AccessToken.Confirmation(), "provider").apply { exp(1L) }
       val ctx = tokenContext(mobileOpaSession())
       ZetaGuardAccessTokenMapper().transformRefreshToken(token, mockk(), ctx.session, ctx.userSession, ctx.clientSessionCtx)
 
@@ -172,7 +172,7 @@ class ZetaGuardAccessTokenMapperTest : FunSpec() {
 
       val ex =
           shouldThrow<IllegalStateException> {
-            ZetaGuardAccessTokenMapper().transformRefreshToken(RefreshToken(AccessToken()), mockk(), ctx.session, ctx.userSession, ctx.clientSessionCtx)
+            ZetaGuardAccessTokenMapper().transformRefreshToken(RefreshToken(AccessToken(), AccessToken.Confirmation(), ""), mockk(), ctx.session, ctx.userSession, ctx.clientSessionCtx)
           }
       ex shouldHaveMessage "Mobile token issuance not permitted for client »mobile-client«"
     }

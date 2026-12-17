@@ -28,6 +28,8 @@ ENV KC_SPI_CLIENT_REGISTRATION__DEFAULT__ENABLED=false
 ENV KC_SPI_CLIENT_REGISTRATION__INSTALL__ENABLED=false
 ENV KC_SPI_CLIENT_REGISTRATION__SAML2_ENTITY_DESCRIPTOR__ENABLED=false
 ENV KC_SPI_WELL_KNOWN__UMA2_CONFIGURATION__ENABLED=false
+# 𝝵-Guard does not use SAML, the endpoint /realms/{realm}/protocol/saml parses unauthenticated SAML documents (DoS, ZETAP-2466)
+ENV KC_SPI_LOGIN_PROTOCOL__SAML__ENABLED=false
 # Keycloak's standard token exchange would serve every exchange the 𝝵-Guard providers decline, bypassing their checks
 ENV KC_SPI_OAUTH2_TOKEN_EXCHANGE__STANDARD__ENABLED=false
 ENV KC_FEATURES_DISABLED=$HARDENED_FEATURES_DISABLED

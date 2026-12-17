@@ -26,6 +26,7 @@ package de.gematik.zeta.zetaguard.keycloak.plugins.refresh_token
 import de.gematik.zeta.zetaguard.keycloak.commons.JsonUtil.toJSON
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.OpaSessionContext
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILE_OPA_CONTEXT
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_REQUESTED_SCOPES
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_SMCB_CONTEXT
 import de.gematik.zeta.zetaguard.keycloak.commons.smcb.ZetaGuardTokenExchangeData
 import io.kotest.core.spec.style.FunSpec
@@ -35,12 +36,16 @@ import io.mockk.every
 import io.mockk.mockk
 import java.time.Duration
 import org.keycloak.OAuth2Constants
+import org.keycloak.models.KeycloakSession
 import org.keycloak.models.UserSessionModel
 import org.keycloak.representations.AccessToken
 import org.keycloak.representations.RefreshToken
 
-class ZetaGuardRefreshTokenGrantTypeTest : FunSpec() {
+class RefreshOpaReplayTest : FunSpec() {
   init {
+    val session = mockk<KeycloakSession>(relaxed = true)
+    every { session.getAttribute(ATTRIBUTE_REQUESTED_SCOPES, String::class.java) } returns ""
+
     test("refreshOpaReplay skips sessions without an OPA snapshot") {
       val userSession = mockk<UserSessionModel>()
       every { userSession.getNote(ATTRIBUTE_SMCB_CONTEXT) } returns null
@@ -73,7 +78,7 @@ class ZetaGuardRefreshTokenGrantTypeTest : FunSpec() {
     }
 
     test("mobile refresh replays stored scopes and audiences into the OPA input") {
-      val refreshToken = RefreshToken(AccessToken()).apply { scope = "should-not-win" }
+      val refreshToken = refreshToken("should-not-win")
       val input = buildRefreshOpaInput(refreshToken, RefreshOpaReplay.Mobile(mobileContext()), "10.0.0.1", "10.0.0.2")
 
       input.grantType shouldBe OAuth2Constants.REFRESH_TOKEN
@@ -91,15 +96,29 @@ class ZetaGuardRefreshTokenGrantTypeTest : FunSpec() {
       input.previousIpAddress shouldBe "10.0.0.2"
     }
 
+    test("SMC-B refresh replays the stored attestation timestamp into the OPA input") {
+      val refreshToken = refreshToken("openid")
+      val input = buildRefreshOpaInput( refreshToken, RefreshOpaReplay.Smcb(smcbData()), "10.0.0.1", null)
+
+      input.clientRegistrationTimestamp shouldBe 1L
+    }
+
     test("mobile refresh falls back to the refresh-token scope when the snapshot has none") {
-      val refreshToken = RefreshToken(AccessToken()).apply { scope = "openid profile" }
-      val legacy = OpaSessionContext(accessTokenTTL = Duration.ofSeconds(111), refreshTokenTTL = Duration.ofSeconds(600), authenticationContextClassReference = "abc")
-      val input = buildRefreshOpaInput(refreshToken, RefreshOpaReplay.Mobile(legacy), "10.0.0.1", null)
+      val refreshToken = refreshToken("openid profile")
+      val legacy = OpaSessionContext(
+          accessTokenTTL = Duration.ofSeconds(111),
+          refreshTokenTTL = Duration.ofSeconds(600),
+          authenticationContextClassReference = "abc"
+      )
+      val input = buildRefreshOpaInput( refreshToken, RefreshOpaReplay.Mobile(legacy), "10.0.0.1", null)
 
       input.scopes shouldBe listOf("openid", "profile")
       input.previousIpAddress shouldBe "Unknown"
     }
-  }
+ }
+
+  private fun refreshToken(scope: String): RefreshToken = RefreshToken(AccessToken(), AccessToken.Confirmation(), "provider")
+      .apply { this.scope = scope }
 
   private fun mobileContext() =
       OpaSessionContext(

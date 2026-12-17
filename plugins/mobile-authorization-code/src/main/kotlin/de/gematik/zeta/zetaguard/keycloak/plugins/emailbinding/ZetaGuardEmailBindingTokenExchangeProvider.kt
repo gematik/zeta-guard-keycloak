@@ -31,7 +31,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.SCOPE_COMPLETE_REGISTRA
 import de.gematik.zeta.zetaguard.keycloak.commons.server.isSuccessStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.server.rememberLastClientIp
 import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
-import de.gematik.zeta.zetaguard.keycloak.plugins.ZetaGuardTokenManager
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.mobile.MobileOpaGate
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OPAConfig
@@ -106,7 +105,6 @@ class ZetaGuardEmailBindingTokenExchangeProvider(private val opaConfig: OPAConfi
   override fun tokenExchange(): Response {
     // Parent still holds Keycloak's TokenManager. [ZetaGuardTokenManager] runs
     // OIDCRefreshTokenMapper so PDP TTLs (A_28527) reach the refresh token, not only the access token.
-    tokenManager = ZetaGuardTokenManager()
     val subjectTokenString = context.params.subjectToken
 
     event.detail(Details.REQUESTED_TOKEN_TYPE, context.params.requestedTokenType)

@@ -91,6 +91,10 @@ services:
       # OCSP_KEYSTORE_LOCATION: /opt/keycloak/conf/ocsp-signers.p12
       # OCSP_KEYSTORE_PASSWORD: "oGxkNU73WYIGpNTfWgeU"
       # OCSP_KEYSTORE_META_LOCATION: /opt/keycloak/conf/ocsp-signers-meta.json
+      SPREE_FUTURE_KEYCHAIN_FILE: /opt/keycloak/conf/vaudb/spree-keychain-2.env
+      SPREE_KEYCHAIN_FILE: /opt/keycloak/conf/vaudb/spree-keychain-1.env
+      # SPREE_PREVIOUS_KEYCHAIN_FILE: /opt/keycloak/conf/vaudb/spree-keychain-0.env
+      SPREE_AUTOMATIC_CRYPTO_UPDATE: "true"
       SPREE_INTEGRITY_PROVIDER_ENABLED: ${SPREE_INTEGRITY_PROVIDER_ENABLED:-false}
       SPREE_ENABLE_INTEGRITY_CHECK: ${SPREE_ENABLE_INTEGRITY_CHECK:-false}
       SPREE_ENABLE_INTEGRITY_TABLE_CHECK: ${SPREE_ENABLE_INTEGRITY_TABLE_CHECK:-false}
@@ -108,14 +112,13 @@ services:
       # Caveat: the truststores above are single-file bind mounts, which pin the inode — replacing a file on the host
       # by rename stays invisible inside the container. Overwrite the file in place to try a reload out.
       TRUSTSTORE_RELOAD_INTERVAL: "PT10S"
-    env_file:
-      - conf/spree-keychain.env
     ports:
       - "127.0.0.1:18787:8787" # debug port
       - "127.0.0.1:18080:8080" # api port
     networks:
       - zeta-guard
     volumes:
+      - ./conf/vaudb:/opt/keycloak/conf/vaudb
       - ./smcb-certificates.p12:/opt/keycloak/conf/smcb-certificates.p12
       - ./smcb-certificates-meta.json:/opt/keycloak/conf/smcb-certificates-meta.json
       - ./tpm-certificates.p12:/opt/keycloak/conf/tpm-certificates.p12
