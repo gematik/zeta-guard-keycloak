@@ -21,7 +21,7 @@
  * For additional notes and disclaimer from gematik and in case of changes by gematik find details in the "Readme" file.
  * #L%
  */
-package de.gematik.zeta.zetaguard.keycloak.commons.email
+package de.gematik.zeta.zetaguard.keycloak.plugins.email
 
 import de.gematik.zeta.zetaguard.keycloak.commons.events.ClientRemovalReason
 import io.kotest.core.spec.style.StringSpec

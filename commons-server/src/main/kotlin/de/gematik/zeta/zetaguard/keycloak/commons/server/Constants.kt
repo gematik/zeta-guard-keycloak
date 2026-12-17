@@ -44,7 +44,6 @@ const val ATTRIBUTE_MOBILE_OPA_CONTEXT = "zetaguard.mobile.opaContext"
 const val ATTRIBUTE_SESSION_END = "zetaguard.session.end"
 const val ATTRIBUTE_CLIENT_REGISTRATION_DATA = "zetaguard.client.registration_data"
 const val ATTRIBUTE_CLIENT_STATEMENT_DATA = "zetaguard.client.client_statement"
-const val ATTRIBUTE_CLIENT_STATEMENT_RAW = "zetaguard.client.client_statement_raw"
 const val ATTRIBUTE_REQUESTED_SCOPES = "zetaguard.refresh.requested_scopes"
 
 const val ATTRIBUTE_USER_CREATED_AT = "zetaguard.user.created_at"
@@ -125,6 +124,7 @@ const val ATTRIBUTE_REALM_CLIENT_JOB_DISABLED = "zeta-guard.realm.client_job.dis
 
 const val USE_DPOP_NONCE = "use_dpop_nonce"
 const val TYPE_ENTITY_STATEMENT = "entity-statement+jwt"
+const val TYPE_IDP_LIST = "idp-list+jwt"
 
 // https://www.keycloak.org/securing-apps/client-registration
 const val OIDC_CLIENT_REGISTRATION_PATH = "/realms/{realm-name}/clients-registrations/openid-connect"
@@ -150,11 +150,12 @@ const val SEKIDP_MTLS_HTTP_CLIENT_ID = "zeta-sekidp-mtls"
 const val OPA_HTTP_CLIENT_ID = "zeta-opa-http-client"
 const val OCSP_HTTP_CLIENT_ID = "zeta-ocsp-http-client"
 const val KEYCLOAK_HTTP_CLIENT_ID = "default"
+const val REFRESH_TOKEN_PROVIDER_ID = "zeta-guard-refresh-token-provider"
 
 val KEYCLOAK_DEFAULT_HTTP_SPI_NAME: String = HttpClientSpi().name
 
 const val ZETA_MOBILE_BROWSER_FLOW = "zeta-mobile"
-const val OPENID_FEDERATION_ALIAS = "openid-federation"
+const val OPENID_FEDERATION_PATH = "openid-federation"
 
 const val ENV_SMCB_KEYSTORE_LOCATION = "SMCB_KEYSTORE_LOCATION"
 const val ENV_SMCB_KEYSTORE_META_LOCATION = "SMCB_KEYSTORE_META_LOCATION"
@@ -179,19 +180,39 @@ const val ENV_FEDERATION_MASTER_LOCATION = "FEDERATION_MASTER_LOCATION"
 // Periodic reload of the truststores above, so a provisioning run takes effect without restarting Keycloak.
 const val ENV_TRUSTSTORE_RELOAD_ENABLED = "TRUSTSTORE_RELOAD_ENABLED"
 const val ENV_TRUSTSTORE_RELOAD_INTERVAL = "TRUSTSTORE_RELOAD_INTERVAL"
+
+const val ENV_GENESIS_HASH = "GENESIS_HASH"
+const val ENV_APPLE_APP_ATTEST_AAGUID = "APPLE_APP_ATTEST_AAGUID"
+
+const val ENV_SEKIDP_REJECTION_CACHE_SECONDS = "SEKIDP_REJECTION_CACHE_SECONDS"
+const val ENV_SEKIDP_DOCUMENT_CACHE_SECONDS = "SEKIDP_DOCUMENT_CACHE_SECONDS"
+
+const val OUTER_PAR_PROVIDER_ID = "zeta-outer-par"
+
 const val TRUSTSTORE_RELOAD_TASK_ID = "zeta-guard-truststore-reload"
 const val TRUST_MATERIAL_SPI_NAME = "zeta-guard-trust-material"
 const val TRUST_MATERIAL_PROVIDER_ID = "zeta-guard-trust-material"
+const val RATE_LIMIT_SPI_NAME = "zeta-guard-rate-limit"
+const val CLIENT_RATE_LIMIT_PROVIDER_ID = "zeta-guard-client-rate-limit"
+const val EMAIL_RATE_LIMIT_PROVIDER_ID = "zeta-guard-email-rate-limit"
+const val EMAIL_OTP_SPI_NAME = "zeta-guard-email-otp"
+const val EMAIL_OTP_PROVIDER_ID = "zeta-guard-email-otp"
 
 const val ADMIN_EVENTS_PROVIDER_ID = "zeta-guard-admin-events"
-const val ENV_GENESIS_HASH = "GENESIS_HASH"
-
-const val ENV_APPLE_APP_ATTEST_AAGUID = "APPLE_APP_ATTEST_AAGUID"
 
 const val REVOCATION_PROVIDER_ID = "zeta-guard-revocation"
 const val REVOCATION_EVENTLISTENER_PROVIDER_ID = "zeta-guard-revocation-events"
 const val REVOCATION_PATH = "/{realm-name}/$REVOCATION_PROVIDER_ID"
 const val REVOCATION_FULL_PATH = "/realms$REVOCATION_PATH"
+
+const val SEKIDP_PARAM_IDP_ISS = "idp_iss"
+
+const val RETRY_AFTER_SECONDS = 30L
+
+/**
+ * Where the SekIDP should redirect after authenticating the user.
+ */
+const val SEKIDP_PARAM_OIDC_REDIRECT_URI = "oidc_redirect_uri"
 
 const val NONCE_PROVIDER_ID = "zeta-guard-nonce"
 const val NONCE_PATH = "/{realm-name}/$NONCE_PROVIDER_ID"

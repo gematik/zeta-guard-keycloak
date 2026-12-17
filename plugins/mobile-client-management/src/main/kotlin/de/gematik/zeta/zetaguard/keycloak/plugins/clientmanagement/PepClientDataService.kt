@@ -58,18 +58,24 @@ data class ZetaClientDataHeader(
 /** Header the PEP adds for the client it authorized (`pep_forward_client_data on`): Base64-URL JSON per client-data.yaml. */
 const val HEADER_ZETA_CLIENT_DATA = "zeta-client-data"
 
-class PepClientDataService(private val dataService: ZetaGuardDataService) {
+/**
+ * The caller of the endpoints behind the PEP. [isFromPep] tells whether the current request was sent by the PEP ([PepCheck]):
+ * the client data is believed from nobody else.
+ */
+class PepClientDataService(private val dataService: ZetaGuardDataService, private val isFromPep: () -> Boolean) {
 
   /** Tolerates fields and platforms the schema may add later, instead of rejecting every PEP-forwarded request. */
   private val objectMapper: ObjectMapper =
       jacksonObjectMapper().disable(FAIL_ON_UNKNOWN_PROPERTIES).enable(READ_UNKNOWN_ENUM_VALUES_USING_DEFAULT_VALUE)
 
   /**
-   * Resolves the calling client from the PEP-forwarded client data; only a registered, valid and confirmed *mobile* client
-   * bound to an identity is accepted (A_29909). The registration endpoints (`bind-email`) pass [requireConfirmed] = false:
-   * their caller is the client that is still confirming its e-mail binding.
+   * Resolves the calling client from the PEP-forwarded client data; only a request the PEP sent, and of that only a registered,
+   * valid and confirmed *mobile* client bound to an identity is accepted (A_29909). The registration endpoints (`bind-email`)
+   * pass [requireConfirmed] = false: their caller is the client that is still confirming its e-mail binding.
    */
   internal fun clientFromPep(headerValue: String?, requireConfirmed: Boolean = true) = either {
+    ensure(isFromPep()) { "request not sent by the PEP" }
+
     val header = headerValue ?: raise("zeta-client-data header missing")
 
     val decoded = Either.catch { header.fromBase64() }.mapLeft { "Unable to parse zeta-client-data header: »${it.message}«" }.bind()

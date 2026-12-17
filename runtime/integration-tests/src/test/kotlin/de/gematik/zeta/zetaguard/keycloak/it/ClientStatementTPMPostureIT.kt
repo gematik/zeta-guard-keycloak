@@ -46,7 +46,7 @@ import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.jvm.isAccessible
 import kotlin.reflect.jvm.javaField
 
-@Ignored(reason = "ZETAP-2294 temporary disables TPM attestation")
+@Ignored(reason = "TPM attestation is temporarily disabled")
 class ClientStatementTPMPostureIT : ZetaGuardFunSpecIT() {
   init {
     test("Invalid attestation challenge") { invalidAttestationChallenge(PostureType.TPM) }

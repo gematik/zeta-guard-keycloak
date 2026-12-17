@@ -1,0 +1,2 @@
+de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.ClientRateLimitServiceFactory
+de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.EmailRateLimitServiceFactory

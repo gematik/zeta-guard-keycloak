@@ -42,7 +42,7 @@ import de.gematik.zeta.zetaguard.keycloak.plugins.token_exchange.ZetaGuardTokenE
 
 private const val ATTESTATION_CHALLENGE_DOES_NOT_MATCH = "Attestation challenge does not match"
 
-val VALID_POSTURE_TYPES = listOf(PostureType.SOFTWARE /* ZETAP-2294 temporary disabled: PostureType.TPM */)
+val VALID_POSTURE_TYPES = listOf(PostureType.SOFTWARE /* temporarily disabled: PostureType.TPM */)
 
 internal fun checkSoftwarePosture(context: ZetaGuardTokenExchangeContext, posture: SoftwarePosture): Either<KeycloakError, Unit> = either {
   val postureKey = posture.publicKey.toPublicKey().mapLeft { invalidClientAttestation(it) }.bind()
@@ -68,7 +68,6 @@ internal fun checkTPMPosture(
   ensure(certificateChain.isNotEmpty()) { invalidClientAttestation("TPM certificate chain is empty") }
 
   // TODO: missing attribute attestationChain in specification
-  // https://ey-fp-dev.atlassian.net/browse/ZETAP-905
   //  ensure(certificateChain[0].publicKey == tpmPublicKey) { invalidClientAttestation("Public keys from attestation and certificate do not match") }
 
   tpmQuoteBytes.validateQuoteSignature(quoteSignature, tpmPublicKey).mapLeft { invalidTPMQuote(it) }.bind()
@@ -76,6 +75,7 @@ internal fun checkTPMPosture(
 
   val tpmQuote = tpmQuoteBytes.deserializeQuote().mapLeft { invalidTPMQuote(it) }.bind()
   val expectedAttestationChallenge = context.attestationChallenge.fromBase64()
+
   ensure(expectedAttestationChallenge.contentEquals(tpmQuote.extraData)) { invalidClientAttestation(ATTESTATION_CHALLENGE_DOES_NOT_MATCH) }
 }
 
@@ -83,7 +83,7 @@ internal fun checkPostureType(clientStatementData: ClientStatementData, context:
     either {
       when (clientStatementData.postureType) {
         PostureType.SOFTWARE -> checkSoftwarePosture(context, clientStatementData.posture as SoftwarePosture).bind()
-        // ZETAP-2294 temporary disabled: PostureType.TPM -> checkTPMPosture(context, tpmKeystoreService, clientStatementData.posture as TPMPosture).bind()
+        // temporarily disabled: PostureType.TPM -> checkTPMPosture(context, tpmKeystoreService, clientStatementData.posture as TPMPosture).bind()
         else -> raise(invalidClientAttestation("Client attestation check not implemented for »${clientStatementData.postureType}« posture type"))
       }
     }

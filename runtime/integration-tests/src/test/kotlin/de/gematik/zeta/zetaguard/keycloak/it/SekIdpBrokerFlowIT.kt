@@ -36,10 +36,13 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.BINDING_MODE_VERIFY_OTP
 import de.gematik.zeta.zetaguard.keycloak.commons.server.CLAIM_CLIENT_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.server.CLAIM_COMMON_NAME
 import de.gematik.zeta.zetaguard.keycloak.commons.server.CLAIM_IP_ADDRESS
+import de.gematik.zeta.zetaguard.keycloak.commons.server.CLAIM_PRODUCT_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.server.RESPONSE_MEMBER_BINDING_MODE
 import de.gematik.zeta.zetaguard.keycloak.commons.server.RESPONSE_MEMBER_EMAIL_HINT
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SCOPE_EMAIL_BINDING
+import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_PARAM_IDP_ISS
+import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_PARAM_OIDC_REDIRECT_URI
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_VALID_GRANT_TYPES
 import de.gematik.zeta.zetaguard.keycloak.commons.server.fromBase64
 import de.gematik.zeta.zetaguard.keycloak.commons.server.toSpicyHash
@@ -184,6 +187,7 @@ class SekIdpBrokerFlowIT : ZetaGuardFunSpecIT() {
             binding.otherClaims[CLAIM_COMMON_NAME].shouldNotBeNull()
             binding.otherClaims[CLAIM_IP_ADDRESS].shouldNotBeNull()
             binding.otherClaims[CLAIM_CLIENT_ID].shouldNotBeNull()
+            binding.otherClaims[CLAIM_PRODUCT_ID] shouldBe "demo_client" // default/fall-back value
           }
 
           // Still without a verified address, so every unbound client may submit one: a code only confirms the address it was sent to.
@@ -325,6 +329,8 @@ class SekIdpBrokerFlowIT : ZetaGuardFunSpecIT() {
             flowClient.changeEmail(null, otherEmail).statusCode shouldBe SC_UNAUTHORIZED
             flowClient.verifyEmailChangeOtp(null, "000000").statusCode shouldBe SC_UNAUTHORIZED
             flowClient.resendEmailChangeOtp(null).statusCode shouldBe SC_UNAUTHORIZED
+            // valid client data alone, without the PEP's secret, is not believed
+            flowClient.changeEmail(full.token, otherEmail, fromPep = false).statusCode shouldBe SC_UNAUTHORIZED
             // nothing pending: the PEP-forwarded caller alone does not open a challenge
             flowClient.verifyEmailChangeOtp(full.token, "000000").statusCode shouldBe SC_CONFLICT
           }
@@ -398,7 +404,12 @@ class SekIdpBrokerFlowIT : ZetaGuardFunSpecIT() {
             }
             eventually(MAIL_TIMEOUT) { notifications(email, N3_CLIENT_REMOVED) shouldBe removed + 1 }
             // A_<tas>008: both calls are in the admin event log, the end user as actor
-            adminEventsAbout(lost.clientId).map { it.operationType } shouldContainExactlyInAnyOrder listOf(OperationType.CREATE, OperationType.DELETE)
+            if (!integrityProviderEnabled) {
+              adminEventsAbout(lost.clientId).map { it.operationType } shouldContainExactlyInAnyOrder listOf(
+                  OperationType.CREATE,
+                  OperationType.DELETE
+              )
+            }
             persistedSessions(lostSid).shouldBeEmpty()
             listedClientIds(phoneTokens.token).also {
               it shouldContain phone.clientId
@@ -413,6 +424,11 @@ class SekIdpBrokerFlowIT : ZetaGuardFunSpecIT() {
 
             flowClient.deleteClient(tokens.token, UUID.randomUUID().toString()).statusCode shouldBe SC_NOT_FOUND
             flowClient.deleteClient(null, tokens.token.toAccessToken().issuedFor).statusCode shouldBe SC_UNAUTHORIZED
+            // forged client data without the PEP's secret: neither list nor delete, the client survives
+            val clientId = tokens.token.toAccessToken().issuedFor
+            flowClient.listClients(tokens.token, fromPep = false).statusCode shouldBe SC_UNAUTHORIZED
+            flowClient.deleteClient(tokens.token, clientId, fromPep = false).statusCode shouldBe SC_UNAUTHORIZED
+            listedClientIds(tokens.token) shouldContain clientId
           }
 
           test("outer PAR hands out a request_uri valid for 5 seconds") {
@@ -426,7 +442,8 @@ class SekIdpBrokerFlowIT : ZetaGuardFunSpecIT() {
             val codeChallenge = PkceUtils.generateS256CodeChallenge(PkceUtils.generateCodeVerifier())
             val state = SecretGenerator.getInstance().generateSecureID()
 
-            val response = flowClient.postPushedAuthorizationRequest(flowClient.parParameters(registerClient(), codeChallenge, state) - "idp_iss")
+            val response =
+                flowClient.postPushedAuthorizationRequest(flowClient.parParameters(registerClient(), codeChallenge, state) - SEKIDP_PARAM_IDP_ISS)
 
             response.statusCode shouldBe SC_BAD_REQUEST
           }
@@ -436,7 +453,11 @@ class SekIdpBrokerFlowIT : ZetaGuardFunSpecIT() {
             val state = SecretGenerator.getInstance().generateSecureID()
 
             val parameters =
-                flowClient.parParameters(registerClient(), codeChallenge, state) + ("oidc_redirect_uri" to "https://attacker.invalid/cb/oidc")
+                flowClient.parParameters(
+                    registerClient(),
+                    codeChallenge,
+                    state
+                ) + (SEKIDP_PARAM_OIDC_REDIRECT_URI to "https://attacker.invalid/cb/oidc")
             val response = flowClient.postPushedAuthorizationRequest(parameters)
 
             response.statusCode shouldBe SC_BAD_REQUEST

@@ -1,6 +1,6 @@
-# Telemetry reference
+# Telemetry Reference
 
-## Logs
+## Logs and Events
 
 The security events below are emitted as OpenTelemetry log records only, through the OpenTelemetry Logs API. They do
 not pass through Keycloak's logging, so they never appear in the console log (or any other log handler) and are not
@@ -33,7 +33,7 @@ and will be removed in a future release; use the event name instead.
 
 The level below is the record's severity (`severityText`), the properties are its attributes.
 
-### Event authn_authorization_code_invalid
+### Event `zeta.authn.authorization_code_invalid`
 
 **Description:** invalid authorization code received during
 SMC-B token exchange
@@ -50,7 +50,7 @@ SMC-B token exchange
 | `zeta-client.reason` | mandatory         | string     | Reason why the authorization code was rejected.                 |                                    |
 | `event_type`         | mandatory         | string     | **Deprecated**, use the event name instead. Security event type | `authn_authorization_code_invalid` |
 
-### Event authn_client_deleted:clientId
+### Event `zeta.authn.client_deleted`
 
 **Description:** a client registration was deleted, by the user through the client management or by ZETA Guard: the
 least-recently-used client of a user because the maximum number of clients per user (`SMCB_USER_MAX_CLIENTS`) was
@@ -70,7 +70,7 @@ POST /realms/zeta-guard/zeta/identity/email/verify; expired clients are deleted 
 | `zeta-client.reason` | mandatory         | string     | Reason why the client was deleted.                              | `max_clients_exceeded`, `expired`, `user_request`, `email_change_pending` |
 | `event_type`         | mandatory         | string     | **Deprecated**, use the event name instead. Security event type | `authn_client_deleted`                                                    |
 
-### Event authn_client_registered:clientId
+### Event `zeta.authn.client_registered`
 
 **Description:** client registered successfully
 
@@ -86,7 +86,7 @@ POST /realms/zeta-guard/zeta/identity/email/verify; expired clients are deleted 
 | `auth.client_id` | mandatory         | string     | Client id                                                       |                           |
 | `event_type`     | mandatory         | string     | **Deprecated**, use the event name instead. Security event type | `authn_client_registered` |
 
-### Event authn_client_registration_fail
+### Event `zeta.authn.client_registration_failed`
 
 **Description:** client registration failed
 
@@ -107,7 +107,7 @@ POST /realms/zeta-guard/zeta/identity/email/verify; expired clients are deleted 
 | `event_type`         | mandatory         | string     | **Deprecated**, use the event name instead. Security event type | `authn_client_registration_fail`                                                        |
 | `user.roles`         | mandatory         | string     | User type (`Versicherter`, `Leistungserbringer`, `Unbekannt`)   | `Leistungserbringer`                                                                    |
 
-### Event authn_email_change:clientId
+### Event `zeta.authn.email_changed`
 
 **Description:** the e-mail address bound to an identity was replaced.
 
@@ -122,7 +122,7 @@ POST /realms/zeta-guard/zeta/identity/email/verify; expired clients are deleted 
 | `auth.client_id` | mandatory         | string     | Client id that performed the change                             | `13c32c3e-57e6-42c2-82f1-d8346fcc7ed1` |
 | `event_type`     | mandatory         | string     | **Deprecated**, use the event name instead. Security event type | `authn_email_change`                   |
 
-### Event authn_token_created:clientId
+### Event `zeta.authn.token_created`
 
 **Description:** token exchange, usually after client
 registration
@@ -142,7 +142,7 @@ registration
 | `client_registration.result`         | mandatory               | string     | Result of attempted client registration                         | `PENDING`, `VALID`, `INVALID` |
 | `event_type`                         | mandatory               | string     | **Deprecated**, use the event name instead. Security event type | `authn_token_created`         |
 
-### Event "Possible attack detected"
+### Event `zeta.attack_detected`
 
 **Description:** suspected attack detected
 
@@ -150,12 +150,19 @@ registration
 
 **Endpoints:** any
 
+Reported attack patterns:
+
+- CAPEC-115 "Authentication Bypass": a check of the token exchange or the client registration failed
+- CAPEC-125 "Flooding": a client exceeded its [client rate limit](Environment_variables.md#client-rate-limit) or an
+  e-mail address its [e-mail rate limit](Environment_variables.md#e-mail-rate-limit) (reported as hash of the address);
+  the request is answered with HTTP 429
+
 **Properties:**
 
 | Key                         |           | Value Type | Description                                                   | Example Values                                                          |
 |-----------------------------|-----------|------------|---------------------------------------------------------------|-------------------------------------------------------------------------|
-| `attackDetection.capecId`   | mandatory | int        | Attack Pattern ID                                             | `115`                                                                   |
-| `attackDetection.capecName` | mandatory | string     | Attack Pattern Name                                           | `"Authentication Bypass"`                                               |
+| `attackDetection.capecId`   | mandatory | int        | Attack Pattern ID                                             | `115`, `125`                                                            |
+| `attackDetection.capecName` | mandatory | string     | Attack Pattern Name                                           | `"Authentication Bypass"`, `"Flooding"`                                 |
 | `attackDetection.clientIP`  | mandatory | string     |                                                               | `127.0.0.1`                                                             |
 | `attackDetection.detail`    | mandatory | string     |                                                               | `Expected audience not available in the token`                          |
 | `attackDetection.origin`    | optional  | string     |                                                               | `org.keycloak.TokenVerifier$AudienceCheck.test(TokenVerifier.java:163)` |
@@ -169,8 +176,8 @@ registration
 
 | Key                         |           | Value Type | Description                                                   | Example Values                                                          |
 |-----------------------------|-----------|------------|---------------------------------------------------------------|-------------------------------------------------------------------------|
-| `attackDetection.capecId`   | mandatory | int        | Attack Pattern ID                                             | `115`                                                                   |
-| `attackDetection.capecName` | mandatory | string     | Attack Pattern Name                                           | `"Authentication Bypass"`                                               |
+| `attackDetection.capecId`   | mandatory | int        | Attack Pattern ID                                             | `115`, `125`                                                            |
+| `attackDetection.capecName` | mandatory | string     | Attack Pattern Name                                           | `"Authentication Bypass"`, `"Flooding"`                                 |
 | `attackDetection.clientIP`  | mandatory | string     |                                                               | `127.0.0.1`                                                             |
 | `attackDetection.detail`    | mandatory | string     |                                                               | `Expected audience not available in the token`                          |
 | `attackDetection.origin`    | optional  | string     |                                                               | `org.keycloak.TokenVerifier$AudienceCheck.test(TokenVerifier.java:163)` |

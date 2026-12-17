@@ -34,7 +34,7 @@ import org.keycloak.connections.jpa.entityprovider.JpaEntityProvider
 class AdminEventLogJpaProvider : JpaEntityProvider {
   override fun getEntities(): List<Class<*>> = listOf(AdminEventLog::class.java)
 
-  override fun getChangelogLocation() = "META-INF/jpa-changelog.26.3.2.xml"
+  override fun getChangelogLocation() = "META-INF/jpa-changelog-admin-events.xml"
 
   override fun getFactoryId() = ADMIN_EVENTS_JPA_PROVIDER_ID
 

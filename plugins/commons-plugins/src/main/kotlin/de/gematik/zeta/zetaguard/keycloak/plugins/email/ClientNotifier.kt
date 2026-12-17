@@ -21,7 +21,7 @@
  * For additional notes and disclaimer from gematik and in case of changes by gematik find details in the "Readme" file.
  * #L%
  */
-package de.gematik.zeta.zetaguard.keycloak.commons.email
+package de.gematik.zeta.zetaguard.keycloak.plugins.email
 
 import de.gematik.zeta.zetaguard.keycloak.commons.events.ClientRemovalReason
 import org.jboss.logging.Logger
@@ -74,7 +74,8 @@ object ClientNotifier {
     val htmlBody = "<p>${text.escapeHtml()}</p><p><strong>$hint</strong></p>"
 
     try {
-      session.getProvider(EmailSenderProvider::class.java).send(session.context.realm.smtpConfig, email, subject, textBody, htmlBody)
+      val provider = session.getProvider(EmailSenderProvider::class.java)
+      provider.send(session.context.realm.smtpConfig, email, subject, textBody, htmlBody)
     } catch (e: EmailException) {
       logger.errorf(e, "Failed to send the notification »%s«", subject)
     }

@@ -48,48 +48,44 @@ const val TPM_DESERIALIZATION_FAILED = "Could not read TPM quote"
 // TPML_PCR_SELECTION.count must not exceed HASH_COUNT (one entry per hash algorithm), see TPM 2.0 Part 2
 private const val MAX_PCR_SELECTIONS = 16
 
-fun ByteArray.deserializeQuote() = either {
-  Either.catch {
-    // NOTE: This is an inlined version of TPMS_ATTEST.fromBytes() with safer array size check
-    val buf = TpmBuffer(this@deserializeQuote)
-    val magic = TPM_GENERATED.fromTpm(buf)
-    require(magic == TPM_GENERATED.VALUE)
-    val type = TPM_ST.fromTpm(buf)
-    require(type == ATTEST_QUOTE)
+fun ByteArray.deserializeQuote() = Either.catch {
+  // NOTE: This is an inlined version of TPMS_ATTEST.fromBytes() with safer array size check
+  val buf = TpmBuffer(this@deserializeQuote)
+  val magic = TPM_GENERATED.fromTpm(buf)
+  require(magic == TPM_GENERATED.VALUE)
+  val type = TPM_ST.fromTpm(buf)
+  require(type == ATTEST_QUOTE)
 
-    val qualifiedSigner = buf.readSizedByteBuf()
-    val extraData = buf.readSizedByteBuf()
-    val clockInfo = TPMS_CLOCK_INFO.fromTpm(buf)
-    val firmwareVersion = buf.readInt64()
+  val qualifiedSigner = buf.readSizedByteBuf()
+  val extraData = buf.readSizedByteBuf()
+  val clockInfo = TPMS_CLOCK_INFO.fromTpm(buf)
+  val firmwareVersion = buf.readInt64()
 
-    val pcrSelect = buf.readPcrSelections()
-    val pcrDigest = buf.readSizedByteBuf()
-    require(buf.isOk && buf.curPos() == buf.size()) { "Malformed or trailing data in TPM quote" }
-    val attested = TPMS_QUOTE_INFO(pcrSelect, pcrDigest)
+  val pcrSelect = buf.readPcrSelections()
+  val pcrDigest = buf.readSizedByteBuf()
+  require(buf.isOk && buf.curPos() == buf.size()) { "Malformed or trailing data in TPM quote" }
+  val attested = TPMS_QUOTE_INFO(pcrSelect, pcrDigest)
 
-    TPMS_ATTEST(magic, qualifiedSigner, extraData, clockInfo, firmwareVersion, attested)
-  }
-      .mapLeft {
-        logger.error(TPM_DESERIALIZATION_FAILED, it)
-        TPM_DESERIALIZATION_FAILED
-      }
-      .bind()
+  TPMS_ATTEST(magic, qualifiedSigner, extraData, clockInfo, firmwareVersion, attested)
+}.mapLeft {
+  logger.error(TPM_DESERIALIZATION_FAILED, it)
+  TPM_DESERIALIZATION_FAILED
 }
 
 private fun TpmBuffer.readPcrSelections(): Array<TPMS_PCR_SELECTION> {
   val numElems = readInt()
+
   require(isOk && numElems in 0..MAX_PCR_SELECTIONS) { "Invalid number of PCR selections »$numElems«" }
+
   return Array(numElems) { TPMS_PCR_SELECTION.fromTpm(this) }
 }
 
 fun ByteArray.validateQuoteSignature(signature: ByteArray, publicKey: PublicKey) = either {
-  val result =
-      Either.catch { publicKey.createVerifierContext().verify(this@validateQuoteSignature, signature) }
-          .mapLeft {
-            logger.error(SIGNATURE_VALIDATION_FAILED, it)
-            SIGNATURE_VALIDATION_FAILED
-          }
-          .bind()
+  val result = Either.catch { publicKey.createVerifierContext().verify(this@validateQuoteSignature, signature) }
+      .mapLeft {
+        logger.error(SIGNATURE_VALIDATION_FAILED, it)
+        SIGNATURE_VALIDATION_FAILED
+      }.bind()
 
   ensure(result) { SIGNATURE_VALIDATION_FAILED }
 

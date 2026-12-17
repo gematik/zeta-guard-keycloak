@@ -25,8 +25,7 @@ package de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement
 
 import arrow.core.getOrElse
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCode
-import de.gematik.zeta.zetaguard.keycloak.commons.server.problem
-import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
+import de.gematik.zeta.zetaguard.keycloak.commons.server.createRFC9457Response
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.HeaderParam
@@ -40,14 +39,14 @@ import org.keycloak.models.KeycloakSession
  * JAX-RS sub-resource for `POST /realms/{realm}/zeta/identity/email`, mounted via a sub-resource locator in
  * [ZetaEmailBindingResourceProvider] (the owner of the `zeta` realm-resource id — one factory per id).
  *
- * Reachable only through the PEP, which verifies access token, DPoP proof and scope and forwards the client data in
- * [HEADER_ZETA_CLIENT_DATA]. This layer only resolves the calling client from that client data (`client_id`); the
- * domain checks live in [EmailChangeHandler].
+ * Meant to be called by the PEP, which verifies access token, DPoP proof and scope and forwards the client data in
+ * [HEADER_ZETA_CLIENT_DATA]; a request the PEP did not send ([PepCheck]) is rejected. This layer only resolves the
+ * calling client from that client data (`client_id`); the domain checks live in [EmailChangeHandler].
  */
-class EmailChangeResource(private val session: KeycloakSession) {
+class EmailChangeResource(private val session: KeycloakSession, pepCheck: PepCheck) {
 
-  private val dataService = ZetaGuardDataService(DefaultEMCreator(session))
-  private val pepClientDataService = PepClientDataService(dataService)
+  private val dataService = ZetaGuardDataService(session)
+  private val pepClientDataService = PepClientDataService(dataService) { pepCheck.isFromPep(session) }
 
   @POST
   @Consumes(MediaType.APPLICATION_JSON)
@@ -55,7 +54,7 @@ class EmailChangeResource(private val session: KeycloakSession) {
   fun changeEmail(@HeaderParam(HEADER_ZETA_CLIENT_DATA) zetaClientData: String?, request: EmailChangeRequest?): Response = session.problemOnError {
     val zetaClient =
         pepClientDataService.clientFromPep(zetaClientData).mapLeft {
-          problem(
+          createRFC9457Response(
               status = Response.Status.UNAUTHORIZED,
               code = ProblemCode.UNAUTHORIZED,
               title = "Caller unknown",
@@ -63,7 +62,7 @@ class EmailChangeResource(private val session: KeycloakSession) {
           )
         }.getOrElse { return it }
 
-    session.context.realm.getClientByClientId(zetaClient.id)?.takeIf { it.isEnabled } ?: return problem(
+    session.context.realm.getClientByClientId(zetaClient.id)?.takeIf { it.isEnabled } ?: return createRFC9457Response(
         status = Response.Status.UNAUTHORIZED,
         code = ProblemCode.UNAUTHORIZED,
         title = "Caller unknown",

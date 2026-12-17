@@ -23,10 +23,16 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.sekidp
 
+import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_PARAM_IDP_ISS
+import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_PARAM_OIDC_REDIRECT_URI
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.mockk.mockk
 import jakarta.ws.rs.core.MultivaluedHashMap
+import org.keycloak.OAuth2Constants.CODE_CHALLENGE
+import org.keycloak.OAuth2Constants.CODE_CHALLENGE_METHOD
+import org.keycloak.OAuth2Constants.SCOPE
+import org.keycloak.OAuth2Constants.STATE
 import org.keycloak.models.ClientModel
 import org.keycloak.protocol.oidc.endpoints.request.AuthorizationEndpointRequest
 import org.keycloak.protocol.oidc.par.clientpolicy.context.PushedAuthorizationRequestContext
@@ -42,12 +48,12 @@ class OuterParExecutorTest :
         val params =
             mutableMapOf<String, String?>(
                 "redirect_uri" to "https://app.example/callback",
-                "oidc_redirect_uri" to "https://app.example/oidc",
-                "idp_iss" to "https://idp.example",
-                "scope" to "openid",
-                "state" to "state_app",
-                "code_challenge" to "challenge",
-                "code_challenge_method" to "S256",
+                SEKIDP_PARAM_OIDC_REDIRECT_URI to "https://app.example/oidc",
+                SEKIDP_PARAM_IDP_ISS to "https://idp.example",
+                SCOPE to "openid",
+                STATE to "state_app",
+                CODE_CHALLENGE to "challenge",
+                CODE_CHALLENGE_METHOD to "S256",
             )
         params.putAll(overrides)
         val form = MultivaluedHashMap<String, String>().apply { params.forEach { (k, v) -> v?.let { add(k, it) } } }
@@ -58,9 +64,11 @@ class OuterParExecutorTest :
 
       test("ignores events other than the PAR") { executor.executeOnEvent(PreAuthorizationRequestContext("client", MultivaluedHashMap())) }
 
-      test("rejects a missing parameter") { shouldReject(par("idp_iss" to null)) }
+      test("rejects a missing parameter") { shouldReject(par(SEKIDP_PARAM_IDP_ISS to null)) }
 
-      test("rejects a blank parameter") { shouldReject(par("state" to " ")) }
+      test("rejects a blank parameter") { shouldReject(par(STATE to " ")) }
 
-      test("rejects a code_challenge_method other than S256") { shouldReject(par("code_challenge_method" to "plain")) }
+      test("rejects a code_challenge_method other than S256") { shouldReject(par(CODE_CHALLENGE_METHOD to "plain")) }
+
+      test("rejects an idp_iss that is no valid issuer URI") { shouldReject(par(SEKIDP_PARAM_IDP_ISS to "idp.example")) }
     })

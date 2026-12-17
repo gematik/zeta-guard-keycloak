@@ -24,7 +24,7 @@
 package de.gematik.zeta.zetaguard.keycloak.plugins.sekidp
 
 import de.gematik.zeta.zetaguard.keycloak.commons.server.MediaTypes
-import de.gematik.zeta.zetaguard.keycloak.commons.server.OPENID_FEDERATION_ALIAS
+import de.gematik.zeta.zetaguard.keycloak.commons.server.OPENID_FEDERATION_PATH
 import jakarta.ws.rs.HttpMethod
 import jakarta.ws.rs.container.ContainerRequestContext
 import jakarta.ws.rs.container.ContainerRequestFilter
@@ -43,7 +43,7 @@ internal val KEYCLOAK_JWT_MEDIA_TYPE = mediaType(MediaTypes.JWT)
 
 internal val ENTITY_STATEMENT_MEDIA_TYPE = mediaType(MediaTypes.ENTITY_STATEMENT_JWT)
 
-private val ENTITY_STATEMENT_PATH = Regex("""^/?realms/[^/]+/\.well-known/${Regex.escape(OPENID_FEDERATION_ALIAS)}/?$""")
+private val ENTITY_STATEMENT_PATH = Regex("""^/?realms/[^/]+/\.well-known/${Regex.escape(OPENID_FEDERATION_PATH)}/?$""")
 
 internal fun isEntityStatementPath(path: String?): Boolean = path != null && ENTITY_STATEMENT_PATH.matches(path)
 

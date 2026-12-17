@@ -21,10 +21,9 @@
  * For additional notes and disclaimer from gematik and in case of changes by gematik find details in the "Readme" file.
  * #L%
  */
-package de.gematik.zeta.zetaguard.keycloak.commons.email
+package de.gematik.zeta.zetaguard.keycloak.plugins.email
 
-import de.gematik.zeta.zetaguard.keycloak.commons.OTPUtil.createOTP
-import de.gematik.zeta.zetaguard.keycloak.commons.maskEmail
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.OTPUtil.createOTP
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldHaveLength

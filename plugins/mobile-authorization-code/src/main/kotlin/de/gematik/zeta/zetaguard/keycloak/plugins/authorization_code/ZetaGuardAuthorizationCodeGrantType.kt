@@ -35,19 +35,21 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.RESPONSE_MEMBER_EMAIL_H
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION
 import de.gematik.zeta.zetaguard.keycloak.commons.server.isSuccessStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.server.permitMobileIssuance
-import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
-import de.gematik.zeta.zetaguard.keycloak.plugins.ZetaGuardTokenManager
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPMailer
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPService
-import de.gematik.zeta.zetaguard.keycloak.commons.email.verifiedEmail
-import de.gematik.zeta.zetaguard.keycloak.commons.maskEmail
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.EmailOTPMailer
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.emailOTPService
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.verifiedEmail
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.maskEmail
 import de.gematik.zeta.zetaguard.keycloak.commons.server.clientIP
 import de.gematik.zeta.zetaguard.keycloak.plugins.emailbinding.EMAIL_BINDING_SCOPE_NAMES
 import de.gematik.zeta.zetaguard.keycloak.plugins.emailbinding.withTokenScopesReducedTo
 import de.gematik.zeta.zetaguard.keycloak.plugins.mobile.MobileOpaGate
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OPAConfig
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.EMAIL_RATE_LIMIT
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.RATE_LIMIT_SERVICE_EMAIL_OTP
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.checkClientRateLimit
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.checkEmailRateLimit
 import jakarta.ws.rs.core.Response
 import java.util.function.Function
 import org.jboss.logging.Logger
@@ -70,23 +72,10 @@ private val logger: Logger = Logger.getLogger(ZetaGuardAuthorizationCodeGrantTyp
 class ZetaGuardAuthorizationCodeGrantType(private val opaConfig: OPAConfig = OPAConfig()) : AuthorizationCodeGrantType() {
   private var issuance: Issuance = Issuance.Passthrough
 
-  /**
-   * Replace Keycloak's TokenManager after every context bind.
-   *
-   * [AuthorizationCodeGrantType.process] always calls [setContext], which assigns
-   * `tokenManager` from the request context. Setting it only in [process] would be
-   * overwritten by `super.process`. [ZetaGuardTokenManager] runs OIDCRefreshTokenMapper
-   * so PDP TTLs (A_28527) reach the refresh token, not only the access token.
-   */
-  override fun setContext(context: OAuth2GrantType.Context) {
-    super.setContext(context)
-    tokenManager = ZetaGuardTokenManager()
-  }
-
   override fun process(context: OAuth2GrantType.Context): Response {
     setContext(context)
 
-    val clientData = ZetaGuardDataService(DefaultEMCreator(session)).findClientData(client.clientId)
+    val clientData = ZetaGuardDataService(session).findClientData(client.clientId)
     issuance = resolveIssuance(clientData)
     val response = super.process(context)
 
@@ -141,10 +130,12 @@ class ZetaGuardAuthorizationCodeGrantType(private val opaConfig: OPAConfig = OPA
     }
 
     val builder = super.createTokenResponseBuilder(user, userSession, effectiveCtx, scopeParam, clientPolicyContextGenerator)
+
     if (issuance is Issuance.EmailConfirmationRequired) {
       logger.info("Mobile client not bound — issuing reduced email-binding token")
-      builder.accessToken?.exp((Time.currentTime() + EMAIL_BINDING_TOKEN_TTL_SECONDS).toLong())
+      builder.accessToken?.exp((Time.currentTimeSeconds() + EMAIL_BINDING_TOKEN_TTL_SECONDS))
     }
+
     return builder
   }
 
@@ -161,7 +152,15 @@ class ZetaGuardAuthorizationCodeGrantType(private val opaConfig: OPAConfig = OPA
     if (storedEmail.isNullOrBlank() || !user.isEmailVerified) {
       response.otherClaims[RESPONSE_MEMBER_BINDING_MODE] = BINDING_MODE_COLLECT_EMAIL
     } else {
-      val otp = EmailOTPService.issue(session, client.clientId, storedEmail)
+      session.checkClientRateLimit(client.clientId, RATE_LIMIT_SERVICE_EMAIL_OTP).onLeft {
+        throw ErrorResponseException(it.error, it.errorDescription, it.status) // setting headers not available here
+      }
+      session.checkEmailRateLimit(storedEmail, EMAIL_RATE_LIMIT).onLeft {
+        throw ErrorResponseException(it.error, it.errorDescription, it.status) // setting headers not available here
+      }
+
+      val otp = session.emailOTPService.issueOTP(client.clientId, storedEmail)
+
       try {
         EmailOTPMailer.send(session, storedEmail, otp)
       } catch (e: EmailException) {

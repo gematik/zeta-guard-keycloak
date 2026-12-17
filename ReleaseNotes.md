@@ -2,7 +2,126 @@
 
 # Release Notes ZETA PDP
 
+## Release 2.0.5
+
+### Breaking Changes
+- The database has to be dropped and recreated before the upgrade, there is no migration path. With PostgreSQL:
+  ```sql
+  DROP SCHEMA public CASCADE;
+  CREATE SCHEMA public AUTHORIZATION "zeta-guard";
+  ```
+  Afterwards the realm has to be configured again.
+
+- The client management and e-mail endpoints behind the PEP (`zeta/clients`, `zeta/identity/email`, `zeta/identity/bind-email`)
+  believe `zeta-client-data` only from the PEP: it presents a shared secret in the header `zeta-pep-auth`, configured on the
+  authorization server as `KC_SPI_REALM_RESTAPI_EXTENSION__ZETA__PEP_SHARED_SECRET` (at least 32 characters; the Helm chart generates it).
+  Without it these endpoints answer 401. Before, a forged `zeta-client-data` header was enough to act as any client.
+
+### added:
+
+- Client rate limit for the e-mail OTP endpoints: a client may send at most 5 requests per hour that mail a code
+  (token endpoint in the `verify_otp` binding mode, `bind-email`, `identity/email` and their `resend`) and at most 5
+  requests per hour that verify a code (`bind-email/verify`, `identity/email/verify`). Further requests are answered
+  with HTTP 429 (`too_many_requests`, problem code `tooManyRequests` on the `identity/email` paths) and reported as
+  attack detection event CAPEC-125 "Flooding". Limit and window are configurable, see
+  [Environment variables](docs/reference/Environment_variables.md#client-rate-limit)
+- E-mail rate limit: the new provider `zeta-guard-email-rate-limit` of the SPI `zeta-guard-rate-limit` grants an
+  e-mail address at most 10 requests per hour and service, whichever client sends them; addresses are compared
+  case-insensitively and only their hash is stored and reported. It applies to the requests that mail a code (token
+  endpoint in the `verify_otp` binding mode, `bind-email`, `identity/email` and their `resend`), after the client rate
+  limit. Limit and window are configurable, see
+  [Environment variables](docs/reference/Environment_variables.md#e-mail-rate-limit)
+- E-mail OTP: the number of attempts per code (default 3) and the lifetime of a code (default 300 seconds) are
+  configurable via the SPI options of the new provider `zeta-guard-email-otp`, see
+  [Environment variables](docs/reference/Environment_variables.md#e-mail-otp)
+- SekIDP federation trust: Auth Server now only accepts an `idp_iss` the Federation Master lists as a
+  sectoral identity provider, and only in that role. The issuer must appear in the Federation Master's signed
+  IdP list, and its entity statement must describe an IDP. In particular, it must state the IDP role, and be
+  self-signed with the keys that the FM vouches for. If any of these requirements are not met, the Guard does
+  not accept the issuer, and remembers the repudiation (`SEKIDP_REJECTION_CACHE_SECONDS`, default 300 s).
+
+### changed:
+- The Spree Integrity Provider (SIP) has been updated to 2.0.13. This includes adaptions to KC 26.8.3 and more protected resources
+- The `zeta` realm resource exists only in the `zeta-guard` realm, compared exactly with the realm segment of the request
+  path; in `master`, any other realm or another spelling (e.g. `ZETA-GUARD` with a case-insensitive database) it answers 404
+- Loading the truststores (TPM, SMC-B, OCSP, Apple, Google) no longer runs BouncyCastle's Miller-Rabin
+  primality test over the RSA modulus of every certificate. BouncyCastle's PKCS12 implementation derives a
+  subject key identifier for each entry, which triggered that test once per certificate — the dominant cost
+  when loading the TPM truststore with its ~2000 certificates, and it blocked readiness at startup. The check
+  is switched off only for the thread performing the load and only for this provisioning material; certificates
+  supplied by clients are still validated in full. As a side effect the load no longer draws roughly 360 bytes
+  of randomness per certificate from the configured `securerandom.source`
+- SekIDP discovery: the trust lookup and the fetch of entity statements and signed JWK sets no longer run
+  under a JVM-wide lock, so an unresponsive `idp_iss` only holds up requests naming that issuer, not every stage-2
+  login on the pod. An issuer the Federation Master does not vouch for — its fetch endpoint answers 404 `not_found` or
+  400 `invalid_request`, or its valid statement about the issuer vouches for no key — is rejected for 300 s without
+  asking it again (configurable via `SEKIDP_REJECTION_CACHE_SECONDS`, see
+  [Environment variables](docs/reference/Environment_variables.md)). Timeouts, 401/403, 408, 429, 5xx, statements
+  that do not verify (invalid signature, unknown kid, expired, malformed) and failures of the Federation Master's own entity statement are not remembered; the next login
+  asks again. Federation documents answered with any status other than 200 are rejected.
+  The federation caches are Caffeine caches bounded to 1000 issuers each. Federation documents are cached for at most
+  2 h (or their own earlier `exp`), configurable via `SEKIDP_DOCUMENT_CACHE_SECONDS`
+- SekIDP: `idp_iss` must be a syntactically valid `http`/`https` URI with a non-empty host and without query, fragment
+  or userinfo. The outer PAR rejects any other value with `invalid_request`, and the Federation Master is never asked
+  about it
+- Keycloak's default HTTP client, and with it every outbound HTTP client sharing its configuration (e.g. SekIDP), uses a
+  connect timeout of 5000 ms instead of Keycloak's unbounded default (-1). Set in the image via
+  `KC_SPI_CONNECTIONS_HTTP_CLIENT__DEFAULT__ESTABLISH_CONNECTION_TIMEOUT_MILLIS`; in the Helm chart via
+  `authserver.httpClient.establishConnectionTimeoutMillis`, see
+  [Environment variables](docs/reference/Environment_variables.md#outbound-http-timeouts)
+- Upgrade to Keycloak 26.8.3
+- Refresh tokens of the `zeta-guard` realm are issued by the refresh token provider (Keycloak SPI
+  `refresh-token`) instead of a custom `TokenManager`. Behavior is unchanged: PDP TTLs, session end (A_25662) and
+  additional scopes in the refresh token grant (A_29843) work as before.
+- Hardening: all required actions are disabled in the `zeta-guard` realm, none is used by 𝝵-Guard (provisioning script
+  `22-disable-unused-required-actions.sh`). Clients can no longer trigger them via `kc_action`, e.g. `UPDATE_PASSWORD`.
+- Spree integrity provider: the session data of persistent user and client sessions (column `DATA` of
+  `OFFLINE_USER_SESSION`, online and offline sessions) is stored encrypted. The session
+  tables (`OFFLINE_CLIENT_SESSION`, etc.) are not covered by integrity checks
+- Spree integrity provider: the session data of clients (`ZETA_CLIENT_DATA.SESSION_DATA`, A_26586) and the admin event
+  log entries (`ADMIN_EVENT_LOG.EVENT_DATA`) are stored encrypted. Both tables are not covered by integrity checks;
+  `ADMIN_EVENT_LOG` remains protected by its hash chain. With the Spree integrity provider enabled, `EVENT_DATA` is
+  stored as text instead of a PostgreSQL large object
+- Entity statement (`.well-known/openid-federation`): the signed statement is kept in Keycloak's single-use object store
+  (shared by all nodes) for `ENTITY_STATEMENT_CACHE_SECONDS` (default 300, `0` disables the cache, at most 3599)
+  instead of being signed anew — with the HSM key that also signs the access tokens — and collecting the redirect URIs
+  of all SekIDP clients on every unauthenticated request, so a flood of requests can no longer block token issuance.
+  Failures (e.g. an unavailable HSM key) are not cached. A cached statement is served only to requests with the entity
+  id (`iss`, derived from the frontend URL) it was issued for, so a request with a forged host name can't plant its
+  statement for others. Redirect URIs of newly registered SekIDP clients, rotated keys
+  and changed configuration appear in the statement only after the cache period. Keycloak does not start with a
+  value that is not a number, a negative value or one of 3600 (the statement's lifetime) or more
+- The SAML login protocol is disabled in the Keycloak image (`KC_SPI_LOGIN_PROTOCOL__SAML__ENABLED=false`), so
+  `/realms/{realm}/protocol/saml` returns 404. ZETA does not use SAML; the endpoint parsed unauthenticated SAML
+  documents and allowed an anonymous denial of service.
+
+### fixed:
+- A_25744: a failed signature or certificate chain validation (Apple/Android attestation, TPM, SMC-B token exchange) no
+  longer writes the full certificate or chain and the exception to the log. Only the issuer (trust anchor and its serial
+  number for chain validation), the chain length and the error class are logged
+
 ## Release 2.0.4
+
+### changed:
+- Client/user expiration job: runs via Keycloak's `ClusterAwareScheduledTaskRunner`, so it no longer runs concurrently on
+  several nodes of a cluster. Failures are logged as »Failed to run scheduled task ClientExpirationTask« and the
+  transaction is rolled back
+- The last client IP (input `previous_ip_address` of the refresh-token policy decision) is stored in the new column
+  `ZETA_CLIENT_DATA.CLIENT_IP` instead of the client attribute `zeta-guard.client.client_ip`. Existing values are
+  migrated by the Liquibase changeset `migrate-client_ip`
+- HSM token signing fails closed when the HSM key can't be loaded: the `zeta-hsm-token-signing` key provider then exposes
+  an active placeholder key without key material (kid `hsm-unavailable-<component id>`, not published in the JWKS), so
+  token signing fails with a 5xx instead of silently falling back to a remaining software key (e.g. `ecdsa-generated`).
+  With `KC_SPI_KEYS_ZETA_HSM_TOKEN_SIGNING_FAIL_CLOSED=false` the previous behaviour applies
+- Entity statement (`.well-known/openid-federation`): always signed with the key of the realm's `zeta-hsm-token-signing`
+  key provider, never with a software key. Without that key provider the endpoint returns 404; if the HSM key is
+  unavailable it returns 503
+- E-mail OTP (`.../bind-email/verify` and `.../identity/email/verify`): a mailed code may be tried at most 3 times.
+  Wrong codes and codes sent with a different e-mail address count as failed attempts; after the third failure the code
+  is rejected even if correct, the challenge is dropped, and a new code has to be requested (resend).
+- SekIDP/OIDC flow: mobile clients no longer get a built-in mock client statement (product `demo_client` 0.1.0). The
+  policy decision for the authorization code and refresh-token grants now uses `product_id`, `product_version` and
+  `platform` from the client registration request. Clients that omit these fields are stored with default values.
 
 ### Breaking Changes
 
@@ -16,7 +135,7 @@
   `KC_TELEMETRY_LOGS_ENABLED=true` and `KC_TELEMETRY_ENDPOINT`.
   Without them the events are discarded and a warning is
   logged at startup. See
-  [Environment variables](docs/references/Environment_variables.md#security-events) (A_25746)
+  [Environment variables](docs/reference/Environment_variables.md#security-events) (A_25746)
 - Numeric attributes of security events
   (`client_registration.datetime`, `attackDetection.capecId`)
   are now sent as numbers instead of strings.
@@ -38,7 +157,7 @@
   `authn_client_registered`) is still sent, but is
   **deprecated** and will be removed in a future release.
   Consumers should switch to the event name. See
-  [Telemetry](docs/references/Telemetry.md).
+  [Telemetry](docs/reference/Telemetry.md).
 - Privacy-compliant logging (A_25744): log messages no longer contain subject DNs, session ids, client ids or user
   names; OTP e-mail failures only log the exception class
 - BouncyCastle of the hardened Keycloak image updated to 1.87 (CVE-2026-103611); the jar files of the image are replaced
@@ -157,7 +276,7 @@
 - **BREAKING** `GET /realms/{realm}/zeta/userinfo/email?id=<KVNR>` is no longer a stub: it returns the user's email,
   and only once it is verified. The calling resource server must authenticate with an mTLS client certificate trusted
   by the resource server truststore, otherwise it gets 401. A missing or malformed KVNR in `id`, an unknown user or an
-  unverified email all get the same 404. See [Environment variables](docs/references/Environment_variables.md#resource-server-access-to-userinfoemail).
+  unverified email all get the same 404. See [Environment variables](docs/reference/Environment_variables.md#resource-server-access-to-userinfoemail).
 - the two log lines Keycloak's `nginx` x509cert-lookup writes for every resource server call ("No issuer certificate
   …" and the misleading "Impossible to rebuild end user cert chain …") are demoted to DEBUG via a Quarkus log filter
   in `conf/quarkus.properties`. Only these two messages of `NginxProxySslClientCertificateLookup` are affected; add
@@ -224,7 +343,7 @@
   notifications are sent; the existing notice of the previous address after an e-mail change now depends on it too.
 - The security event `authn_client_deleted` is now also logged when the user deletes a client (`user_request`), for
   expired clients (`expired`) and for clients removed after an e-mail change (`email_change_pending`), not only when the
-  maximum number of clients is exceeded. See [Telemetry](docs/references/Telemetry.md).
+  maximum number of clients is exceeded. See [Telemetry](docs/reference/Telemetry.md).
 - Client management calls are logged as admin events: deleting a client (`DELETE` on `CLIENT`), the
   e-mail change (`UPDATE` on `USER`) and binding another client to an existing identity (`CREATE` on `CLIENT`), with the
   end user and the calling client as actor and the detail `zeta_event`; `zeta_user` names the identity by its ZETA user id (the Keycloak username).
@@ -388,7 +507,7 @@ of their own, not the `default` HTTP provider. However, they all share the same 
 - the SMC-B, TPM and OCSP truststores and their meta files are checked every `TRUSTSTORE_RELOAD_INTERVAL`
   (default `PT1H`) and adopted without a restart when the files changed.
 - security event `authn_client_deleted` when a client registration is deleted because the
-  maximum number of clients per SMC-B user was exceeded (see `docs/references/Telemetry.md`)
+  maximum number of clients per SMC-B user was exceeded (see `docs/reference`)
 - require certificate meta files, support expired CAs, enforce TSP binding
 - OTel integration for fraud detection
 - added security event logging for client registration and token exchange 

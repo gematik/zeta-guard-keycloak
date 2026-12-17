@@ -32,7 +32,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_IDENTITY_PROVIDE
 import de.gematik.zeta.zetaguard.keycloak.commons.server.TYPE_ENTITY_STATEMENT
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ZETA_REALM
 import de.gematik.zeta.zetaguard.keycloak.commons.server.safeGetenv
-import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.spree.keycloak.commons.getEnvironment
 import jakarta.ws.rs.BadRequestException
@@ -59,7 +58,7 @@ import org.keycloak.urls.UrlType
 import org.keycloak.wellknown.WellKnownProvider
 
 /** Entity-statement TTL. Kept short so realm key rotations propagate quickly to the federation. */
-private const val ENTITY_STATEMENT_TTL_SECONDS = 3600L
+internal const val ENTITY_STATEMENT_TTL_SECONDS = 3600L
 
 private const val ENV_ENTITY_STATEMENT_ID_TOKEN_VERSION = "ENTITY_STATEMENT_ID_TOKEN_VERSION"
 private const val ENV_ENTITY_STATEMENT_CLIENT_NAME = "ENTITY_STATEMENT_CLIENT_NAME"
@@ -67,6 +66,11 @@ private const val ENV_ENTITY_STATEMENT_ORGANIZATION_NAME = "ENTITY_STATEMENT_ORG
 private const val ENV_ENTITY_STATEMENT_CONTACT_EMAIL = "ENTITY_STATEMENT_CONTACT_EMAIL"
 private const val ENV_ENTITY_STATEMENT_PRODUCT_TYPE_VERSION = "ENTITY_STATEMENT_PRODUCT_TYPE_VERSION"
 private const val ENV_ENTITY_STATEMENT_REDIRECT_URIS = "ENTITY_STATEMENT_REDIRECT_URIS"
+private const val ENV_ENTITY_STATEMENT_CACHE_SECONDS = "ENTITY_STATEMENT_CACHE_SECONDS"
+
+/** How long a signed entity statement is served from [EntityStatementCache], must be less than [ENTITY_STATEMENT_TTL_SECONDS]. */
+internal const val DEFAULT_ENTITY_STATEMENT_CACHE_SECONDS = 300L
+internal const val MAX_ENTITY_STATEMENT_CACHE_SECONDS = ENTITY_STATEMENT_TTL_SECONDS - 1
 
 private const val DEFAULT_PRODUCT_TYPE_VERSION = "1.0.0"
 
@@ -77,7 +81,12 @@ internal data class EntityStatementConfig(
     val contactEmail: String,
     val productTypeVersion: String,
     val redirectUris: List<String> = emptyList(),
+    /** `null` if the configured value is not a number, see [validateEntityStatementConfig]. */
+    val cacheSeconds: Long? = DEFAULT_ENTITY_STATEMENT_CACHE_SECONDS,
 )
+
+/** `0` disables the cache; the single-use object store accepts only positive lifespans anyway. */
+internal fun EntityStatementConfig.cacheEntityStatement(): Boolean = (cacheSeconds ?: 0) > 0
 
 internal fun resolveEntityStatementConfig(
     env: (String, String) -> String = ::getEnvironment,
@@ -91,6 +100,7 @@ internal fun resolveEntityStatementConfig(
     productTypeVersion = env(ENV_ENTITY_STATEMENT_PRODUCT_TYPE_VERSION, DEFAULT_PRODUCT_TYPE_VERSION),
     redirectUris = env(ENV_ENTITY_STATEMENT_REDIRECT_URIS, "")
         .split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+    cacheSeconds = env(ENV_ENTITY_STATEMENT_CACHE_SECONDS, DEFAULT_ENTITY_STATEMENT_CACHE_SECONDS.toString()).trim().toLongOrNull()
 )
 
 /**
@@ -109,18 +119,27 @@ private const val productType = "ZETA Guard"
  * the `client_id` towards the SekIDP, which fetches this statement during automatic registration.
  */
 class ZetaGuardEntityStatementProvider(private val session: KeycloakSession, private val fedmasterUrl: String) : WellKnownProvider {
-  override fun getConfig(): Any = either {
+  // Lazy: reading the configuration requires the ENTITY_STATEMENT_* environment variables
+  private val entityStatementCache by lazy { EntityStatementCache(session, entityStatementConfig.cacheSeconds ?: 0, this) }
+
+  override fun getConfig(): String = either {
     val realm = session.context.realm
+    val entityId = entityId()
 
     ensure(realm.name == ZETA_REALM) { BadRequestException("SekIDP identity provider not available in realm »${realm.name}«") }
 
+    if (entityStatementConfig.cacheEntityStatement()) {
+      // Signing and collecting the redirect URIs is expensive
+      entityStatementCache.getEntityStatement(entityId).bind()
+    } else {
+      createStatement(entityId).bind()
+    }
+  }.getOrElse { throw it }
+
+  internal fun createStatement(entityId: String) = either {
+    val realm = session.context.realm
     val idp = session.identityProviders().getByAlias(SEKIDP_IDENTITY_PROVIDER_ID)
       ?: raise(NotFoundException("SekIDP identity provider »$SEKIDP_IDENTITY_PROVIDER_ID« is not configured in realm »${realm.name}«"))
-
-    val entityId = session.context
-        .getUri(UrlType.FRONTEND).baseUriBuilder
-        .path("realms").path(realm.name)
-        .build().toString()
 
     // A_23034-02
     val sigKey = realm.lookupSigningKey().bind()
@@ -143,12 +162,18 @@ class ZetaGuardEntityStatementProvider(private val session: KeycloakSession, pri
     // Field set per A_23034-02 — everything below is REQUIRED,
     // including `scope`: the SekIDP validates the PAR scopes against this list A_29660.
     val openidRelyingParty = openidRelyingParty(realm, idp, relyingPartyJwks)
-    val now = Time.currentTime().toLong()
+    val now = Time.currentTimeSeconds()
     val body = createBody(entityId, now, federationJwks, federationEntity, openidRelyingParty)
     val signer = session.getProvider(SignatureProvider::class.java, sigKey.algorithmOrDefault).signer(sigKey)
 
     JWSBuilder().type(TYPE_ENTITY_STATEMENT).kid(sigKey.kid).jsonContent(body).sign(signer)
-  }.getOrElse { throw it }
+  }
+
+  /** The realm URL, derived from the frontend URL of the request; `iss` and `sub` of the statement. */
+  private fun entityId(): String = session.context
+      .getUri(UrlType.FRONTEND).baseUriBuilder
+      .path("realms").path(session.context.realm.name)
+      .build().toString()
 
   internal fun RealmModel.lookupSigningKey(): Either<Exception, KeyWrapper> = either {
     val hsmComponentIds = hsmKeyProviderComponentIds()
@@ -156,7 +181,7 @@ class ZetaGuardEntityStatementProvider(private val session: KeycloakSession, pri
     // Strict only with HSM token signing; otherwise any active ES256 key signs
     if (hsmComponentIds.isEmpty()) {
       return@either session.keys().getActiveKey(this@lookupSigningKey, KeyUse.SIG, Algorithm.ES256)
-          ?: raise(NotFoundException("No active ES256 signing key in realm »${name}« — add an »ecdsa-generated« key provider (ecdsaEllipticCurveKey=P-256)"))
+        ?: raise(NotFoundException("No active ES256 signing key in realm »${name}« — add an »ecdsa-generated« key provider (ecdsaEllipticCurveKey=P-256)"))
     }
 
     val key = session.keys().getKeysStream(this@lookupSigningKey).toList().firstOrNull {
@@ -183,7 +208,8 @@ class ZetaGuardEntityStatementProvider(private val session: KeycloakSession, pri
       it.use == KeyUse.ENC
           && it.type == KeyType.EC
           && it.status == KeyStatus.ACTIVE
-    } ?: raise(NotFoundException("No active EC key found for encryption in realm »${name}« — add an »ecdh-generated« key provider (ecdhAlgorithm=ECDH-ES)"))
+    }
+      ?: raise(NotFoundException("No active EC key found for encryption in realm »${name}« — add an »ecdh-generated« key provider (ecdhAlgorithm=ECDH-ES)"))
   }
 
   private fun getFederationJwks(sigKey: KeyWrapper): Map<String, List<JWK>> = mapOf(
@@ -253,7 +279,7 @@ class ZetaGuardEntityStatementProvider(private val session: KeycloakSession, pri
       effectiveRedirectUris(entityStatementConfig.redirectUris) { clientRedirectUris(realm) }
 
   private fun clientRedirectUris(realm: RealmModel): List<String> =
-      ZetaGuardDataService(DefaultEMCreator(session)).findSekIdpRedirectUris(realm.id)
+      ZetaGuardDataService(session).findSekIdpRedirectUris(realm.id)
 
   override fun close() {
     // No-op

@@ -82,6 +82,19 @@ testing. See [runbook.md](runtime/runbook.md).
 
 If the integration tests fail to start any containers, try running `docker compose down -v` in the _runtime/_ directory first.
 
+# Versioning and releases
+
+The project version is not written into the module poms. Every `pom.xml` uses `${revision}` (Maven CI friendly
+versions); the default is the `revision` property in the root `pom.xml`.
+
+- Local builds and branch pipelines build with the default, e.g. `2.0-SNAPSHOT`. Nobody sets a version by hand.
+- To build a specific version locally, pass it on the command line: `./mvnw clean install -Drevision=2.0.5`.
+- A release is a Git tag. The tag pipeline builds with `-Drevision=<tag>`, so there are no "set version" and
+  "set next dev version" commits any more. Merge the release notes, then create the tag.
+- The image published under the release tag is the hardened image. Hardening runs inside the
+  `deploy-and-harden` and `release-and-harden` jobs; an unhardened image is never pushed under a release tag.
+- Change the `revision` property only when a new release line (X.Y) starts.
+
 # Formatting and linting
 
 This project relies on [ktfmt](https://github.com/facebook/ktfmt) for formatting Kotlin source

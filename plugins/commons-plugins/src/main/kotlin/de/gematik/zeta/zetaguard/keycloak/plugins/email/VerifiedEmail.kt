@@ -21,19 +21,9 @@
  * For additional notes and disclaimer from gematik and in case of changes by gematik find details in the "Readme" file.
  * #L%
  */
-package de.gematik.zeta.zetaguard.keycloak.commons.email
+package de.gematik.zeta.zetaguard.keycloak.plugins.email
 
-import org.keycloak.email.EmailSenderProvider
-import org.keycloak.models.KeycloakSession
+import org.keycloak.models.UserModel
 
-object EmailOTPMailer {
-  fun send(session: KeycloakSession, email: String, otp: String) {
-    val minutes = EMAIL_OTP_TTL_SECONDS / 60
-    val subject = "Ihr Bestätigungscode"
-    val textBody = "Ihr Bestätigungscode lautet: $otp\n\nDer Code ist $minutes Minuten gültig."
-    val htmlBody = "<p>Ihr Bestätigungscode lautet: <strong>$otp</strong></p><p>Der Code ist $minutes Minuten gültig.</p>"
-    val emailSenderProvider = session.getProvider(EmailSenderProvider::class.java)
-
-    emailSenderProvider.send(session.context.realm.smtpConfig, email, subject, textBody, htmlBody)
-  }
-}
+/** The user's email, if one is set and verified; a blank or unverified address counts as no email at all. */
+fun UserModel.verifiedEmail(): String? = email?.takeIf { it.isNotBlank() && isEmailVerified }

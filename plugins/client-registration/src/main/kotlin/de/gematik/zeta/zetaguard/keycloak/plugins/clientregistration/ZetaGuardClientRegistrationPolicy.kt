@@ -27,12 +27,14 @@ import arrow.core.Either
 import arrow.core.getOrElse
 import arrow.core.raise.either
 import arrow.core.raise.ensure
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PLATFORM
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_ID
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_VERSION
 import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.AndroidRegistrationRequest
 import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.AppleRegistrationRequest
 import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.SoftwareRegistrationRequest
 import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.ZetaGuardOIDCClientRequestRepresentation
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_REGISTRATION_DATA
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_STATEMENT_RAW
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAttestationState
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAuthMethod
 import de.gematik.zeta.zetaguard.keycloak.commons.server.IntegrityProviderService
@@ -45,6 +47,9 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.SecurityEventLogger
 import de.gematik.zeta.zetaguard.keycloak.commons.server.UserRole
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ZETA_MOBILE_BROWSER_FLOW
 import de.gematik.zeta.zetaguard.keycloak.commons.server.tracingProvider
+import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZF_0263_PLATFORM
+import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZF_0263_PRODUCT_ID
+import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZF_0263_PRODUCT_VERSION
 import de.gematik.zeta.zetaguard.keycloak.plugins.nonce.NonceFactory
 import de.gematik.zeta.zetaguard.keycloak.plugins.trust.TrustMaterial
 import jakarta.ws.rs.core.Response
@@ -131,7 +136,6 @@ class ZetaGuardClientRegistrationPolicy(
   }
 
   private fun registerClient(clientModel: ClientModel, context: ClientRegistrationContext): Either<IllegalStateException, Unit> = either {
-    // https://ey-fp-dev.atlassian.net/browse/ZETAP-569
     clientModel.setAttribute(STANDARD_TOKEN_EXCHANGE_REFRESH_ENABLED, SAME_SESSION.name)
     clientModel.setAttribute(DPOP_BOUND_ACCESS_TOKENS, "true")
 
@@ -140,7 +144,6 @@ class ZetaGuardClientRegistrationPolicy(
     val authMethod = detectAuthMethod(clientModel.redirectUris)
 
     if (authMethod == ClientAuthMethod.SEK_IDP) {
-      clientModel.setAttribute(ATTRIBUTE_CLIENT_STATEMENT_RAW, MOCK_MOBILE_CLIENT_STATEMENT)
       clientModel.setAttribute(STANDARD_TOKEN_EXCHANGE_ENABLED, "true")
       clientModel.setAttribute(REQUIRE_PUSHED_AUTHORIZATION_REQUESTS, "true")
 
@@ -159,6 +162,11 @@ class ZetaGuardClientRegistrationPolicy(
 
       // Attestation already passed in beforeRegister, so the mobile registration starts out valid.
       clientData.attestationState = ClientAttestationState.VALID
+
+      // Default values for backward compatibility
+      clientModel.setAttribute(PROPERTY_PRODUCT_ID, clientRegistrationRequest.productId ?: ZF_0263_PRODUCT_ID)
+      clientModel.setAttribute(PROPERTY_PRODUCT_VERSION, clientRegistrationRequest.productVersion ?: ZF_0263_PRODUCT_VERSION)
+      clientModel.setAttribute(PROPERTY_PLATFORM, clientRegistrationRequest.platform?.value ?: ZF_0263_PLATFORM)
     }
 
     SecurityEventLogger.logClientRegistered(clientId = clientModel.clientId)

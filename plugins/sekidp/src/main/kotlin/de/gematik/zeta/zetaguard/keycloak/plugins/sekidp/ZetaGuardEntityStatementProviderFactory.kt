@@ -24,7 +24,7 @@
 package de.gematik.zeta.zetaguard.keycloak.plugins.sekidp
 
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ENTITIY_STATEMENT_PROVIDER_ID
-import de.gematik.zeta.zetaguard.keycloak.commons.server.OPENID_FEDERATION_ALIAS
+import de.gematik.zeta.zetaguard.keycloak.commons.server.OPENID_FEDERATION_PATH
 import de.gematik.zeta.zetaguard.keycloak.commons.server.OidcFlowSettings
 import org.jboss.logging.Logger
 import org.keycloak.Config
@@ -53,6 +53,9 @@ internal fun validateEntityStatementConfig(cfg: EntityStatementConfig): List<Str
   if ('@' !in cfg.contactEmail) {
     add("Entity statement: contact email »${cfg.contactEmail}« does not contain '@'")
   }
+  if (cfg.cacheSeconds == null || cfg.cacheSeconds !in 0..MAX_ENTITY_STATEMENT_CACHE_SECONDS) {
+    add("Entity statement: cache seconds must be a number between 0 and $MAX_ENTITY_STATEMENT_CACHE_SECONDS")
+  }
 }
 
 class ZetaGuardEntityStatementProviderFactory : WellKnownProviderFactory {
@@ -76,8 +79,8 @@ class ZetaGuardEntityStatementProviderFactory : WellKnownProviderFactory {
 
     logger.infof(
         "Entity statement config: id_token_version_supported=%s, client_name=%s, organization_name=%s, contact=%s, product_type_version=%s, " +
-            "redirect_uris=%s",
-        cfg.idTokenVersions, cfg.clientName, cfg.organizationName, cfg.contactEmail, cfg.productTypeVersion, redirectUris)
+            "redirect_uris=%s, cache_seconds=%s",
+        cfg.idTokenVersions, cfg.clientName, cfg.organizationName, cfg.contactEmail, cfg.productTypeVersion, redirectUris, cfg.cacheSeconds)
 
     val warnings = validateEntityStatementConfig(cfg)
     warnings.forEach { logger.warnf(it) }
@@ -90,5 +93,5 @@ class ZetaGuardEntityStatementProviderFactory : WellKnownProviderFactory {
 
   override fun getId() = ENTITIY_STATEMENT_PROVIDER_ID
 
-  override fun getAlias() = OPENID_FEDERATION_ALIAS
+  override fun getAlias() = OPENID_FEDERATION_PATH
 }

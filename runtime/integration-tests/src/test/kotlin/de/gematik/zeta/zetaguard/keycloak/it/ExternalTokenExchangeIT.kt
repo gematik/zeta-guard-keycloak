@@ -94,7 +94,7 @@ class ExternalTokenExchangeIT : AbstractTokenExchangeIT() {
       }
     }
 
-    // ZETAP-2294 temporary disabled TPM attestation
+    // TPM attestation is temporarily disabled
     xtest("External token exchange with SMC-B token, TPM attestation, client assertion and DPoP header") {
       val nonce = createNonce()
       val jwt =
@@ -104,7 +104,7 @@ class ExternalTokenExchangeIT : AbstractTokenExchangeIT() {
       testExchangeToken(smcbToken, clientAssertion = jwt)
     }
 
-    // Replacement while ZETAP-2294 temporary disabled TPM attestation
+    // Replacement while TPM attestation is temporarily disabled
     test("External token exchange with TPM attestation is rejected") {
       val nonce = createNonce()
       val jwt =

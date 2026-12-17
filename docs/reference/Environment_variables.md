@@ -16,16 +16,19 @@ them is missing or invalid.
 
 ## Optional environment variables
 
-| Name                                        | Default value | Description                                                                                                                                                                                                                        |
-|---------------------------------------------|---------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `GENESIS_HASH`                              | random        | The seed used instead of a previous hash to calculate the first hash in the admin event log. A random string of up to 64 characters.                                                                                               |
-| `TRUSTSTORE_RELOAD_ENABLED`                 | `true`        | Whether the SMC-B, TPM, OCSP, Apple and Google truststores are reloaded while the server runs. `false` reads them only at startup.                                                                                                 |
-| `TRUSTSTORE_RELOAD_INTERVAL`                | `PT1H`        | How often the truststores are checked for changes, as an ISO-8601 duration of hours or less.                                                                                                                                       |
-| `ENTITY_STATEMENT_ID_TOKEN_VERSION`         | `1.0.0`       | Comma-separated ID-Token version(s) advertised in the entity statement's `ti_features_supported.id_token_version_supported` (A_27598), e.g. `1.0.0,2.0.0`.                                                                         |
-| `ENTITY_STATEMENT_PRODUCT_TYPE_VERSION`     | `1.0.0`       | `product_type_version` keyword in the entity statement's `openid_relying_party` metadata.                                                                                                                                          |
-| `ENTITY_STATEMENT_REDIRECT_URIS`            | unset         | Comma-separated `redirect_uris` in the entity statement's `openid_relying_party` metadata (A_25656). Unset or empty: the redirect URIs of the realm's SekIDP clients.                                                              |
-| `FEDERATION_MASTER_LOCATION`                | —             | Path to the `federation-master.json` file produced by the provisioning processor. The file contains a JSON object with a `fedmasterUrl` field. Required when `ZETA_OIDC_FLOW_ENABLED=true`.                                        |
-| `CLIENT_REGISTRATION_EXPIRATION_BATCH_SIZE` | `500`         | Maximum number of expired client registrations, clients and users the expiration job removes per run (each run is one transaction). A larger backlog (e.g. after a load test) is worked off over several runs, see the note below. |
+| Name                                        | Default value | Description                                                                                                                                                                                                                                                                               |
+|---------------------------------------------|---------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `GENESIS_HASH`                              | random        | The seed used instead of a previous hash to calculate the first hash in the admin event log. A random string of up to 64 characters.                                                                                                                                                      |
+| `TRUSTSTORE_RELOAD_ENABLED`                 | `true`        | Whether the SMC-B, TPM, OCSP, Apple and Google truststores are reloaded while the server runs. `false` reads them only at startup.                                                                                                                                                        |
+| `TRUSTSTORE_RELOAD_INTERVAL`                | `PT1H`        | How often the truststores are checked for changes, as an ISO-8601 duration of hours or less.                                                                                                                                                                                              |
+| `ENTITY_STATEMENT_ID_TOKEN_VERSION`         | `1.0.0`       | Comma-separated ID-Token version(s) advertised in the entity statement's `ti_features_supported.id_token_version_supported` (A_27598), e.g. `1.0.0,2.0.0`.                                                                                                                                |
+| `ENTITY_STATEMENT_PRODUCT_TYPE_VERSION`     | `1.0.0`       | `product_type_version` keyword in the entity statement's `openid_relying_party` metadata.                                                                                                                                                                                                 |
+| `ENTITY_STATEMENT_REDIRECT_URIS`            | unset         | Comma-separated `redirect_uris` in the entity statement's `openid_relying_party` metadata (A_25656). Unset or empty: the redirect URIs of the realm's SekIDP clients.                                                                                                                     |
+| `ENTITY_STATEMENT_CACHE_SECONDS`            | `300`          | How long (seconds) the signed entity statement is kept in Keycloak's single-use object store (shared by the cluster) before it is signed anew; `0` disables the cache. Must be less than the statement's lifetime of 3600 seconds. Newly registered SekIDP clients, changed keys and configuration appear in the statement only after this delay. |
+| `FEDERATION_MASTER_LOCATION`                | —             | Path to the `federation-master.json` file produced by the provisioning processor. The file contains a JSON object with a `fedmasterUrl` field. Required when `ZETA_OIDC_FLOW_ENABLED=true`.                                                                                               |
+| `SEKIDP_DOCUMENT_CACHE_SECONDS`             | `7200`        | Upper bound, in seconds, for caching SekIDP federation documents (Federation Master entity statement, the Federation Master's statement about an `idp_iss`, SekIDP endpoints and ID-token signing keys); a document's own earlier `exp` still ends it sooner. Must be a positive integer. |
+| `SEKIDP_REJECTION_CACHE_SECONDS`            | `300`         | How long, in seconds, an `idp_iss` the Federation Master refused to vouch for (fetch endpoint answers 404/400, or vouches for no key) is rejected without asking it again. Must be a positive integer.                                                                                    |
+| `CLIENT_REGISTRATION_EXPIRATION_BATCH_SIZE` | `500`         | Maximum number of expired client registrations, clients and users the expiration job removes per run (each run is one transaction). A larger backlog (e.g. after a load test) is worked off over several runs, see the note below.                                                        |
 
 > **Note:** Both `TRUSTSTORE_RELOAD_*` variables exist for
 > test setups, where waiting an hour for a reload is not
@@ -54,9 +57,24 @@ them is missing or invalid.
 > scheduled tasks, e.g. the keepalive of the revocation
 > stream (every 20 s).
 
+## Outbound HTTP timeouts
+
+Keycloak's default HTTP client (`connections-http-client` SPI, provider `default`) is used for all outbound requests
+whose provider sets no timeouts of its own; the SekIDP client (Federation Master, entity statements, signed JWK sets,
+PAR and token requests) shares its configuration. OPA and OCSP requests have their own timeouts.
+
+| Name                                                                           | Default value | Description                                                                                                                                                             |
+|--------------------------------------------------------------------------------|---------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `KC_SPI_CONNECTIONS_HTTP_CLIENT__DEFAULT__ESTABLISH_CONNECTION_TIMEOUT_MILLIS` | `5000`        | Timeout for establishing the TCP connection. Set in the image; Keycloak's own default is -1 (no bound). Helm: `authserver.httpClient.establishConnectionTimeoutMillis`. |
+| `KC_SPI_CONNECTIONS_HTTP_CLIENT__DEFAULT__SOCKET_TIMEOUT_MILLIS`               | `5000`        | Read timeout: the longest wait for data (Keycloak default).                                                                                                             |
+
+> **Note:** Lookups of different sectoral IDPs run
+> independently; an issuer the Federation Master does not
+> vouch for is rejected for 5 minutes without asking again.
+
 ## Security events
 
-Security events (see [Telemetry](Telemetry.md#logs)) are not
+Security events (see [Telemetry](Telemetry.md#logs-and-events)) are not
 written to the console log, they are only exported via
 OTLP. For them to reach the telemetry gateway, the following
 Keycloak options must be set:
@@ -74,6 +92,55 @@ warning is logged once at startup. `KC_LOG_LEVEL` and
 Keycloak's regular logs are exported to the same endpoint;
 the telemetry gateway can tell them apart by their
 instrumentation scope.
+
+## Client rate limit
+
+The client rate limit grants a client a limited number of
+requests per service within a sliding window. It is the
+provider `zeta-guard-client-rate-limit` of the SPI
+`zeta-guard-rate-limit`, its limits are SPI options of that
+provider.
+
+The e-mail OTP endpoints are limited per client, with separate
+counters for the requests that send a code (token endpoint in
+the `verify_otp` binding mode, `bind-email`, `identity/email`
+and their `resend`) and those that verify a code
+(`bind-email/verify`, `identity/email/verify`). A request beyond
+the limit is answered with HTTP 429 and reported as attack
+detection event (CAPEC-125 "Flooding"):
+
+| Name                                                                         | Default value | Description                                          |
+|------------------------------------------------------------------------------|---------------|------------------------------------------------------|
+| `KC_SPI_ZETA_GUARD_RATE_LIMIT__ZETA_GUARD_CLIENT_RATE_LIMIT__MAX_REQUESTS`   | `5`           | Requests a client is granted per window and service. |
+| `KC_SPI_ZETA_GUARD_RATE_LIMIT__ZETA_GUARD_CLIENT_RATE_LIMIT__WINDOW_SECONDS` | `3600`        | Length of the sliding window in seconds.             |
+
+## E-mail rate limit
+
+The e-mail rate limit grants an e-mail address a limited number
+of requests per service within a sliding window, whichever
+client sends them. Addresses are compared case-insensitively;
+only their hash is stored and reported. It is the provider
+`zeta-guard-email-rate-limit` of the SPI `zeta-guard-rate-limit`,
+its limits are SPI options of that provider. A request beyond
+the limit is answered with HTTP 429 and reported as attack
+detection event (CAPEC-125 "Flooding"):
+
+| Name                                                                        | Default value | Description                                                 |
+|-----------------------------------------------------------------------------|---------------|-------------------------------------------------------------|
+| `KC_SPI_ZETA_GUARD_RATE_LIMIT__ZETA_GUARD_EMAIL_RATE_LIMIT__MAX_REQUESTS`   | `10`          | Requests an e-mail address is granted per window and service. |
+| `KC_SPI_ZETA_GUARD_RATE_LIMIT__ZETA_GUARD_EMAIL_RATE_LIMIT__WINDOW_SECONDS` | `3600`        | Length of the sliding window in seconds.                    |
+
+## E-mail OTP
+
+The one-time codes mailed to confirm an e-mail address
+(`bind-email`, `identity/email` and the token endpoint in the
+`verify_otp` binding mode) are issued by the provider
+`zeta-guard-email-otp`. Its SPI options:
+
+| Name                                                                  | Default value | Description                                                       |
+|-----------------------------------------------------------------------|---------------|-------------------------------------------------------------------|
+| `KC_SPI_ZETA_GUARD_EMAIL_OTP__ZETA_GUARD_EMAIL_OTP__MAX_ATTEMPTS`     | `3`           | Attempts to enter a code; after that a new code must be requested. |
+| `KC_SPI_ZETA_GUARD_EMAIL_OTP__ZETA_GUARD_EMAIL_OTP__TTL_SECONDS`      | `300`         | Lifetime of a code in seconds; also stated in the mail.           |
 
 ## Reloading the truststores
 
@@ -106,6 +173,43 @@ at runtime. Note that single-file mounts (`subPath` on
 Kubernetes, a file bind mount in Docker) pin the inode, so
 replacing a file by rename stays invisible inside the
 container — mount the *directory* instead.
+
+## Endpoints behind the PEP
+
+The client management and e-mail endpoints
+(`/realms/zeta-guard/zeta/clients`,
+`…/zeta/identity/email` and `…/zeta/identity/bind-email`)
+check no token themselves. The PEP validates the caller's
+access token and forwards the caller in the header
+`zeta-client-data`. Keycloak believes that header only
+together with a shared secret, which the PEP presents in
+the header `zeta-pep-auth`.
+
+| Name                                                      | Default value | Description                                                             |
+|-----------------------------------------------------------|---------------|-------------------------------------------------------------------------|
+| `KC_SPI_REALM_RESTAPI_EXTENSION__ZETA__PEP_SHARED_SECRET` | unset         | Secret shared with the PEP (`pepSharedSecret`); at least 32 characters. |
+
+Without the secret, every request to these endpoints is
+answered with 401, and the startup log shows the warning
+`No PEP shared secret configured (pepSharedSecret), the endpoints behind the PEP reject every request`.
+A secret shorter than 32 characters fails the startup. A
+request with a missing or wrong `zeta-pep-auth` header is
+answered with 401; the secret is compared in constant
+time. It is read once at startup, so after changing it
+restart Keycloak and the PEP together.
+
+The PEP side is one `proxy_set_header zeta-pep-auth
+"<secret>";` on each location that forwards to these
+endpoints, and the ingress must drop a `zeta-pep-auth`
+header sent by a client. The ZETA Guard Helm chart
+generates the secret and sets up both sides.
+
+The `zeta` realm resource exists only in the `zeta-guard`
+realm. The realm segment of the request path is compared
+exactly, so `master`, any other realm and other spellings
+(e.g. `ZETA-GUARD` on a database with case-insensitive
+collation) answer 404. `userinfo/email` (below) is not
+affected: it authenticates resource servers by mTLS.
 
 ## Resource server access to `userinfo/email`
 

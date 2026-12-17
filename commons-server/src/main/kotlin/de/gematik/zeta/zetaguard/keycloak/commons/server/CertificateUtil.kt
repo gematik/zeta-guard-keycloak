@@ -151,7 +151,8 @@ private fun Any.toPEMString(): String {
 fun validateCertificateSignature(certificate: X509Certificate, publicKey: PublicKey): Either<String, Success> = either {
   Either.catch { certificate.verify(publicKey) }
       .mapLeft {
-        logger.error("Signature validation failed for $certificate", it)
+        // A_25744: don't log the certificate, the stack trace or the exception message (may contain subject data)
+        logger.error("Signature validation failed, issuer=»${certificate.issuerX500Principal.toString().take(200)}«, error=»${it.javaClass.simpleName}«")
         it.message ?: "Signature validation failed"
       }
       .bind()
@@ -235,7 +236,11 @@ fun validateCertificateChain(rootCertificate: X509Certificate, certificateChain:
         validator.validate(certPath, params) as PKIXCertPathValidatorResult
       }
           .mapLeft {
-            logger.error("Certificate validation failed for ${certificateChain.toList()}", it)
+            // A_25744: don't log the certificates, the stack trace or the exception message (may contain subject data)
+            logger.error(
+                "Certificate validation failed, trustAnchor=»${rootCertificate.subjectX500Principal}«, " +
+                    "trustAnchorSerial=»${rootCertificate.serialNumber}«, chainLength=${certificateChain.size}, error=»${it.javaClass.simpleName}«"
+            )
             it.message ?: "Certificate validation failed"
           }
           .bind()

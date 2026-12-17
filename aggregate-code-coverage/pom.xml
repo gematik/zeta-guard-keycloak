@@ -8,7 +8,7 @@
     <parent>
         <groupId>de.gematik.zeta.zeta-guard</groupId>
         <artifactId>keycloak-zeta</artifactId>
-        <version>2.0.4</version>
+        <version>${revision}</version>
     </parent>
 
     <dependencies>

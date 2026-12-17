@@ -25,8 +25,10 @@ package de.gematik.zeta.zetaguard.keycloak.plugins.opa
 
 import de.gematik.zeta.zetaguard.keycloak.commons.server.KeycloakError
 import de.gematik.zeta.zetaguard.keycloak.commons.server.logger
+import de.gematik.zeta.zetaguard.keycloak.plugins.createRetryAfterHeader
 import io.opentelemetry.context.Context.taskWrapping
 import jakarta.ws.rs.core.Response
+import jakarta.ws.rs.core.Response.Status.SERVICE_UNAVAILABLE
 import java.util.concurrent.Executor
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
@@ -99,7 +101,7 @@ object OpaGateEnforcer {
 
   private fun policyDenied() = KeycloakError(Errors.ACCESS_DENIED, "policy_denied", Response.Status.FORBIDDEN)
 
-  private fun temporarilyUnavailable() = KeycloakError("temporarily_unavailable", "policy_unavailable", Response.Status.SERVICE_UNAVAILABLE)
+  private fun temporarilyUnavailable() = KeycloakError("temporarily_unavailable", "policy_unavailable", SERVICE_UNAVAILABLE, createRetryAfterHeader())
 
   private fun isGatedGrant(grantType: String?) =
       TOKEN_EXCHANGE_GRANT_TYPE.equals(grantType, ignoreCase = true) ||

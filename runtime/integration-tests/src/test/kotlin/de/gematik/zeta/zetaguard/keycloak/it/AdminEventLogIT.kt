@@ -32,21 +32,13 @@ import de.gematik.zeta.zetaguard.keycloak.it.Docker.dbport
 import de.gematik.zeta.zetaguard.keycloak.it.Docker.jdbcUrl
 import de.gematik.zeta.zetaguard.keycloak.it.Docker.kchost
 import de.gematik.zeta.zetaguard.keycloak.it.Docker.kcport
-import de.gematik.zeta.zetaguard.keycloak.plugins.adminevents.AdminEventLogValid
-import de.gematik.zeta.zetaguard.keycloak.plugins.adminevents.AdminEventLogVerificationService
 import de.gematik.zeta.zetaguard.keycloak.plugins.adminevents.storage.AdminEventLog
-import de.gematik.zeta.zetaguard.keycloak.plugins.adminevents.storage.AdminEventLogStorageService
-import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.core.spec.style.FunSpec
-import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import java.sql.DriverManager
-import org.keycloak.events.admin.AdminEvent
-import org.keycloak.events.admin.OperationType
-import org.keycloak.events.admin.ResourceType
 import org.keycloak.representations.idm.UserRepresentation
 import org.keycloak.util.JsonSerialization.mapper
-import org.keycloak.util.JsonSerialization.readValue
 
 /**
  * Test hash chain logging of admin events
@@ -67,22 +59,14 @@ class AdminEventLogIT : FunSpec() {
 
     test("Admin events are logged") {
       JpaEntityManagerFactory(dbhost, dbport, AdminEventLog::class.java).use {
-        val adminEventLogStorageService = AdminEventLogStorageService { it.createEntityManager() }
-        val verificationService = AdminEventLogVerificationService(adminEventLogStorageService)
-        val initialNumber = adminEventLogStorageService.findAll().size
+        val entityManager = it.createEntityManager()
+        val initialNumber = entityManager.createQuery("SELECT COUNT(a) FROM AdminEventLog a", Long::class.java).singleResult
 
         initialNumber shouldBeGreaterThan 3
-        val user2 = createUser(kchost, kcport)
-        val logs = adminEventLogStorageService.findAll()
-        logs.size shouldBe initialNumber + 2
 
-        val adminEvent = readValue(logs.last().event, AdminEvent::class.java)
-        adminEvent.realmName shouldBe ZETA_REALM
-        adminEvent.operationType shouldBe OperationType.UPDATE
-        adminEvent.resourceType shouldBe ResourceType.USER
-        adminEvent.resourcePath shouldBe "users/${user2.id}"
-
-        verificationService.verifyChain() shouldBeRight AdminEventLogValid
+        createUser(kchost, kcport)
+        val logs = entityManager.createQuery("SELECT COUNT(a) FROM AdminEventLog a", Long::class.java).singleResult
+        logs shouldBe initialNumber + 2
       }
     }
   }

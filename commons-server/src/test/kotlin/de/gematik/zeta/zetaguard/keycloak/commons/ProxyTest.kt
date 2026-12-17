@@ -47,7 +47,7 @@ class ProxyTest : FunSpec() {
 
   init {
     val delegate = TokenManager()
-    val builder = delegate.AccessTokenResponseBuilder(realm, client, event, session, userSession, clientSessionCtx)
+    val builder = delegate.responseBuilder(realm, client, event, session, userSession, clientSessionCtx)
 
     test("Intercept method call") {
       val augmenter =

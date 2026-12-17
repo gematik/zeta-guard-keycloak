@@ -33,7 +33,7 @@ import jakarta.ws.rs.POST
 import jakarta.ws.rs.PUT
 
 /**
- * The RFC 7592 update/delete resource endpoints are the attack surface of ZF-0285 / CVE-2026-15572 (mapper type swap on update) and of ZF-0277
+ * The RFC 7592 update/delete resource endpoints are the attack surface of CVE-2026-15572 (mapper type swap on update) and of a redirect_uris change
  * (a client registered without redirect_uris adds them afterwards while its ZETA client data still says SMC_B): neither PUT nor DELETE may be
  * exposed, only create (POST) and read (GET).
  */

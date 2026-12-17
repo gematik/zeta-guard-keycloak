@@ -23,6 +23,7 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.commons.server
 
+import de.gematik.zeta.zetaguard.keycloak.commons.orElseUnknown
 import de.gematik.zeta.zetaguard.keycloak.commons.server.CapecAttackMechanics.AUTHENTICATION_BYPASS
 import de.gematik.zeta.zetaguard.keycloak.commons.server.opentelemetry.AttackDetectionAttributes
 import de.gematik.zeta.zetaguard.keycloak.commons.server.opentelemetry.SecurityTelemetry
@@ -34,7 +35,8 @@ import java.time.ZoneId
 import org.keycloak.models.KeycloakSession
 
 enum class CapecAttackMechanics(val id: Int, val attackName: String) {
-  AUTHENTICATION_BYPASS(115, "Authentication Bypass")
+  AUTHENTICATION_BYPASS(115, "Authentication Bypass"),
+  FLOODING(125, "Flooding"),
 }
 
 const val ATTACK_TRACER = "zetaguard.attackDetection"
@@ -63,7 +65,7 @@ object AttackDetectionLogger {
 }
 
 fun KeycloakSession.reportAuthenticationBypassAttack(cause: Throwable, clientIP: String, userRole: UserRole = UserRole.Unbekannt) {
-  val message = cause.message ?: "unknown"
+  val message = cause.message.orElseUnknown()
   val cause = cause.stackTrace.firstOrNull()
 
   AttackDetectionLogger.report(AUTHENTICATION_BYPASS, message, cause, clientIP, userRole)
@@ -75,6 +77,12 @@ fun KeycloakSession.reportAuthenticationBypassAttack(cause: KeycloakError, clien
 
   AttackDetectionLogger.report(AUTHENTICATION_BYPASS, message, cause, clientIP, userRole)
   reportAttack(AUTHENTICATION_BYPASS, message, clientIP, userRole)
+}
+
+/** A client exceeded its request rate limit, see CAPEC-125. */
+fun KeycloakSession.reportFloodingAttack(message: String, clientIP: String, userRole: UserRole = UserRole.Unbekannt) {
+  AttackDetectionLogger.report(CapecAttackMechanics.FLOODING, message, null, clientIP, userRole)
+  reportAttack(CapecAttackMechanics.FLOODING, message, clientIP, userRole)
 }
 
 private fun KeycloakSession.reportAttack(attack: CapecAttackMechanics, message: String, clientIP: String, userRole: UserRole) {

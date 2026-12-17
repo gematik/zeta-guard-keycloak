@@ -24,33 +24,62 @@
 package de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement
 
 import de.gematik.zeta.zetaguard.keycloak.commons.server.OidcFlowSettings
+import de.gematik.zeta.zetaguard.keycloak.commons.server.ZETA_REALM
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ZETA_RESOURCE_ID
+import de.gematik.zeta.zetaguard.keycloak.commons.server.logger
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement.userinfo.ResourceServerCertificateValidator
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement.userinfo.ResourceServerTruststore
-import org.jboss.logging.Logger
 import org.keycloak.Config
 import org.keycloak.models.KeycloakSession
 import org.keycloak.models.KeycloakSessionFactory
 import org.keycloak.services.resource.RealmResourceProvider
 import org.keycloak.services.resource.RealmResourceProviderFactory
 
-private val logger: Logger = Logger.getLogger(ZetaEmailBindingResourceProviderFactory::class.java)
+/**
+ * Whether the request addresses the [ZETA_REALM] realm, exactly. Keycloak serves a realm resource in every realm, and the
+ * client records this resource works on are not scoped by realm, so it must not answer in `master` or any other realm.
+ * The realm lookup follows the database collation — a case-insensitive one resolves `MASTER` to `master` or `ZETA-GUARD`
+ * to `zeta-guard` — so the realm segment of the request path must match as well: a spelling the ingress does not route
+ * to the PEP must not reach the resource either.
+ */
+internal fun isZetaRealmRequest(session: KeycloakSession): Boolean {
+  val context = session.context ?: return false
+  if (context.realm?.name != ZETA_REALM) return false
+
+  val segments = context.uri?.pathSegments?.map { it.path } ?: return false
+  val realmsIndex = segments.indexOf("realms")
+
+  return realmsIndex >= 0 && segments.getOrNull(realmsIndex + 1) == ZETA_REALM
+}
 
 /**
- * Registers the [ZetaEmailBindingResourceProvider] under `.../realms/{realm}/zeta/...`
- * ([ZETA_RESOURCE_ID] is the first path segment / provider id).
+ * Registers the [ZetaEmailBindingResourceProvider] under `.../realms/zeta-guard/zeta/...`
+ * ([ZETA_RESOURCE_ID] is the first path segment / provider id); in any other realm the resource does not exist
+ * ([isZetaRealmRequest]).
  */
 class ZetaEmailBindingResourceProviderFactory : RealmResourceProviderFactory {
   private var resourceServerValidator = ResourceServerCertificateValidator(emptySet())
+  private var pepCheck = PepCheck.NONE
 
   override fun getId() = ZETA_RESOURCE_ID
 
+  /** `null` makes Keycloak answer 404 for the whole resource: with the OIDC flow off, and outside [ZETA_REALM]. */
   override fun create(session: KeycloakSession): RealmResourceProvider? =
-      if (OidcFlowSettings.isEnabled()) ZetaEmailBindingResourceProvider(session, resourceServerValidator) else null
+      if (OidcFlowSettings.isEnabled() && isZetaRealmRequest(session)) ZetaEmailBindingResourceProvider(session, pepCheck, resourceServerValidator)
+      else null
 
-  /** A configured but unreadable truststore fails here, at start-up; none at all leaves `userinfo/email` answering 401. */
+  /**
+   * A configured but unreadable truststore, or a too short PEP secret, fails here, at start-up. No truststore at all leaves
+   * `userinfo/email` answering 401, no PEP secret every endpoint behind the PEP.
+   */
   override fun init(config: Config.Scope) {
     if (!OidcFlowSettings.isEnabled()) return
+
+    pepCheck = PepCheck.from(config)
+
+    if (pepCheck === PepCheck.NONE) {
+      logger.warn("No PEP shared secret configured ($CONFIG_PEP_SHARED_SECRET), the endpoints behind the PEP reject every request")
+    }
 
     val location = ResourceServerTruststore.resolveLocation(config)
 

@@ -64,7 +64,14 @@ class PepClientDataServiceTest :
         }
       }
 
-      fun service() = PepClientDataService(dataService)
+      fun service(fromPep: Boolean = true) = PepClientDataService(dataService) { fromPep }
+
+      "client data in a request the PEP did not send is rejected before it is read" {
+        service(fromPep = false).clientFromPep(header()).shouldBeInstanceOf<Either.Left<String>>()
+        service(fromPep = false).userFromPep(header()).shouldBeInstanceOf<Either.Left<String>>()
+
+        io.mockk.verify(exactly = 0) { dataService.findClientData(any()) }
+      }
 
       "a confirmed, valid mobile client bound to an identity is accepted" {
         service().clientFromPep(header()) shouldBe Either.Right(clientData)

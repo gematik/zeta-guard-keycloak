@@ -32,6 +32,8 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.CLIENTS_PATH
 import de.gematik.zeta.zetaguard.keycloak.commons.server.IDENTITY_EMAIL_PATH
 import de.gematik.zeta.zetaguard.keycloak.commons.server.IDENTITY_EMAIL_RESEND_PATH
 import de.gematik.zeta.zetaguard.keycloak.commons.server.IDENTITY_EMAIL_VERIFY_PATH
+import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_PARAM_IDP_ISS
+import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_PARAM_OIDC_REDIRECT_URI
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ZETA_REALM
 import de.gematik.zeta.zetaguard.keycloak.commons.toAccessToken
 import java.net.URI
@@ -84,8 +86,6 @@ private const val IDP_ISS = "http://gsi-server:8085"
 private const val SEKIDP_SCOPE = "openid"
 private const val TARGET_RESOURCE = "https://example.com/testresource"
 private const val SEKIDP_ALIAS = "zeta-sekidp-oidc"
-private const val OIDC_REDIRECT_URI_PARAM = "oidc_redirect_uri"
-private const val IDP_ISS_PARAM = "idp_iss"
 private const val USER_ID_PARAM = "user_id"
 private const val MAX_REDIRECTS = 3
 private const val SSL_CLIENT_CERT_HEADER = "ssl-client-cert"
@@ -103,7 +103,12 @@ data class TokenResult(val statusCode: Int, val body: String) {
 }
 
 private const val HEADER_ZETA_CLIENT_DATA = "zeta-client-data"
+private const val HEADER_ZETA_PEP_AUTH = "zeta-pep-auth"
 
+/** The secret the IT shares with Keycloak in the PEP's place; docker-compose-it.yml configures the same value. */
+const val IT_PEP_SHARED_SECRET = "it-pep-shared-secret-0123456789abcdef"
+
+@Suppress("unused")
 class SekIdpFlowClient(kcHost: String, kcPort: Int, gsiHost: String, gsiPort: Int) {
   private val kcBaseUrl = "http://$kcHost:$kcPort"
   private val gsiServerBaseUrl = "http://$gsiHost:$gsiPort"
@@ -118,8 +123,8 @@ class SekIdpFlowClient(kcHost: String, kcPort: Int, gsiHost: String, gsiPort: In
           CLIENT_ASSERTION to clientAssertion(client),
           RESPONSE_TYPE to "code",
           REDIRECT_URI to SEKIDP_OUTER_REDIRECT_URI,
-          OIDC_REDIRECT_URI_PARAM to SEKIDP_OIDC_REDIRECT_URI,
-          IDP_ISS_PARAM to IDP_ISS,
+          SEKIDP_PARAM_OIDC_REDIRECT_URI to SEKIDP_OIDC_REDIRECT_URI,
+          SEKIDP_PARAM_IDP_ISS to IDP_ISS,
           SCOPE to SEKIDP_SCOPE,
           RESOURCE to TARGET_RESOURCE,
           CODE_CHALLENGE to codeChallenge,
@@ -240,13 +245,13 @@ class SekIdpFlowClient(kcHost: String, kcPort: Int, gsiHost: String, gsiPort: In
 
   /**
    * `POST /zeta/identity/email` the way it arrives behind the PEP: no bearer token, the caller is the `client_id` of the client data
-   * payload the PEP forwards in `ZETA-Access-Token-Content` (null = header omitted).
+   * payload the PEP forwards in `ZETA-Access-Token-Content` (null = header omitted; [fromPep] false = without the PEP's secret).
    */
-  fun changeEmail(accessToken: String?, newEmail: String): TokenResult {
+  fun changeEmail(accessToken: String?, newEmail: String, fromPep: Boolean = true): TokenResult {
     val request =
         RequestBuilder.post("$realmUrl/zeta/$IDENTITY_EMAIL_PATH")
             .addHeader(CONTENT_TYPE, APPLICATION_JSON.mimeType)
-            .apply { accessToken?.let { addHeader(HEADER_ZETA_CLIENT_DATA, clientData(it)) } }
+            .behindPep(accessToken, fromPep)
             .setEntity(StringEntity(JsonSerialization.writeValueAsString(mapOf("new_email" to newEmail)), APPLICATION_JSON))
             .build()
 
@@ -260,19 +265,19 @@ class SekIdpFlowClient(kcHost: String, kcPort: Int, gsiHost: String, gsiPort: In
   fun resendEmailChangeOtp(accessToken: String?): TokenResult =
       postBehindPep(IDENTITY_EMAIL_RESEND_PATH, accessToken, "verify_type" to CHALLENGE_TYPE_EMAIL_OTP)
 
-  /** `GET /zeta/clients` behind the PEP: the mobile clients of the caller's identity. */
-  fun listClients(accessToken: String): TokenResult {
-    val request = RequestBuilder.get("$realmUrl/zeta/$CLIENTS_PATH").addHeader(HEADER_ZETA_CLIENT_DATA, clientData(accessToken)).build()
+  /** `GET /zeta/clients` behind the PEP: the mobile clients of the caller's identity ([fromPep] false = without the PEP's secret). */
+  fun listClients(accessToken: String, fromPep: Boolean = true): TokenResult {
+    val request = RequestBuilder.get("$realmUrl/zeta/$CLIENTS_PATH").behindPep(accessToken, fromPep).build()
     val response = httpClient.execute(request)
 
     return TokenResult(response.statusLine.statusCode, response.bodyOrEmpty())
   }
 
-  /** `DELETE /zeta/clients/{id}` behind the PEP (null = header omitted). */
-  fun deleteClient(accessToken: String?, clientId: String): TokenResult {
+  /** `DELETE /zeta/clients/{id}` behind the PEP (null = header omitted; [fromPep] false = without the PEP's secret). */
+  fun deleteClient(accessToken: String?, clientId: String, fromPep: Boolean = true): TokenResult {
     val request =
         RequestBuilder.delete("$realmUrl/zeta/$CLIENTS_PATH/${URLEncoder.encode(clientId, UTF_8)}")
-            .apply { accessToken?.let { addHeader(HEADER_ZETA_CLIENT_DATA, clientData(it)) } }
+            .behindPep(accessToken, fromPep)
             .build()
     val response = httpClient.execute(request)
 
@@ -283,13 +288,22 @@ class SekIdpFlowClient(kcHost: String, kcPort: Int, gsiHost: String, gsiPort: In
     val request =
         RequestBuilder.post("$realmUrl/zeta/$path")
             .addHeader(CONTENT_TYPE, APPLICATION_FORM_URLENCODED.mimeType)
-            .apply { accessToken?.let { addHeader(HEADER_ZETA_CLIENT_DATA, clientData(it)) } }
+            .behindPep(accessToken)
             .addParameter(param.first, param.second)
             .build()
 
     val response = httpClient.execute(request)
 
     return TokenResult(response.statusLine.statusCode, response.bodyOrEmpty())
+  }
+
+  /**
+   * What the PEP adds on its authserver locations: its shared secret (unless [fromPep] is false) and, for [accessToken], the
+   * authorized client's data (none for null).
+   */
+  private fun RequestBuilder.behindPep(accessToken: String?, fromPep: Boolean = true): RequestBuilder = apply {
+    if (fromPep) addHeader(HEADER_ZETA_PEP_AUTH, IT_PEP_SHARED_SECRET)
+    accessToken?.let { addHeader(HEADER_ZETA_CLIENT_DATA, clientData(it)) }
   }
 
   /** The PEP forwards the authorized client's data (client-data.yaml) as Base64-URL-encoded JSON. */
@@ -313,7 +327,7 @@ class SekIdpFlowClient(kcHost: String, kcPort: Int, gsiHost: String, gsiPort: In
         RequestBuilder.post(url)
             .addHeader(CONTENT_TYPE, APPLICATION_FORM_URLENCODED.mimeType)
             // behind the PEP: no bearer token, the caller arrives as client data (the PEP verified token, scope and DPoP)
-            .addHeader(HEADER_ZETA_CLIENT_DATA, clientData(accessToken))
+            .behindPep(accessToken)
             .addParameter(param.first, param.second)
             .build()
 

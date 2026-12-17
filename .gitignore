@@ -3,6 +3,7 @@ target/
 pom.xml.tag
 pom.xml.releaseBackup
 pom.xml.versionsBackup
+.flattened-pom.xml
 pom.xml.next
 release.properties
 dependency-reduced-pom.xml
@@ -29,4 +30,6 @@ http-requests/http-client.env.json
 .jenkins
 .githubignore
 /docs/internal/
+.claude/
+CLAUDE.md
 
