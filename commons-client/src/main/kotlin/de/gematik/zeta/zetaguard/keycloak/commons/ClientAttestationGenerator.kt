@@ -41,7 +41,6 @@ import java.security.cert.X509Certificate
 
 val platformProductId = LinuxProductId("packaging", "app-id")
 
-// Implement https://ey-fp-dev.atlassian.net/browse/ZETAP-794
 fun clientStatementData(
     clientId: String,
     nonceString: String,

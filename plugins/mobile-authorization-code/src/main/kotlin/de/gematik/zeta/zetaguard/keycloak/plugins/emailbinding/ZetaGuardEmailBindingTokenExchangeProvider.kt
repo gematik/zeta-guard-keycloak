@@ -30,8 +30,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.OidcFlowSettings
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION
 import de.gematik.zeta.zetaguard.keycloak.commons.server.clientIP
 import de.gematik.zeta.zetaguard.keycloak.commons.server.isSuccessStatus
-import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
-import de.gematik.zeta.zetaguard.keycloak.plugins.ZetaGuardTokenManager
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.mobile.MobileOpaGate
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OPAConfig
@@ -73,30 +71,26 @@ private val logger: Logger = Logger.getLogger(ZetaGuardEmailBindingTokenExchange
  * - restores the originally authorized scopes and strips zeta:email-binding / zeta:email-verify
  */
 class ZetaGuardEmailBindingTokenExchangeProvider(private val opaConfig: OPAConfig = OPAConfig()) : StandardTokenExchangeProvider() {
-
   private var restoredScopeParam: String? = null
 
   override fun supports(context: TokenExchangeContext): Boolean {
-    if (!super.supports(context)) {
-      return false
-    }
+    val zetaGuardDataService = ZetaGuardDataService(context.session)
 
-    if (!OidcFlowSettings.isEnabled()) {
-      return false
-    }
+    return when {
+      !super.supports(context) -> false
+      !OidcFlowSettings.isEnabled() -> false
+      zetaGuardDataService.findClientData(context.client.clientId)?.clientAuthMethod != ClientAuthMethod.SEK_IDP -> {
+        context.unsupportedReason = "Email-binding token exchange supports SEK_IDP clients only"
+        false
+      }
 
-    val clientData = ZetaGuardDataService(DefaultEMCreator(context.session)).findClientData(context.client.clientId)
-    if (clientData?.clientAuthMethod != ClientAuthMethod.SEK_IDP) {
-      context.unsupportedReason = "Email-binding token exchange supports SEK_IDP clients only"
-      return false
-    }
+      !carriesEmailBindingScopeUnverified(context.params.subjectToken) -> {
+        context.unsupportedReason = "Email-binding token exchange supports email-binding subject tokens only"
+        false
+      }
 
-    if (!carriesEmailBindingScopeUnverified(context.params.subjectToken)) {
-      context.unsupportedReason = "Email-binding token exchange supports email-binding subject tokens only"
-      return false
+      else -> true
     }
-
-    return true
   }
 
   /**
@@ -104,9 +98,6 @@ class ZetaGuardEmailBindingTokenExchangeProvider(private val opaConfig: OPAConfi
    * with the ZETA email-binding checks in place of the sender-constrained-token rejection.
    */
   override fun tokenExchange(): Response {
-    // Parent still holds Keycloak's TokenManager. [ZetaGuardTokenManager] runs
-    // OIDCRefreshTokenMapper so PDP TTLs (A_28527) reach the refresh token, not only the access token.
-    tokenManager = ZetaGuardTokenManager()
     val subjectTokenString = context.params.subjectToken
 
     event.detail(Details.REQUESTED_TOKEN_TYPE, context.params.requestedTokenType)
@@ -138,7 +129,8 @@ class ZetaGuardEmailBindingTokenExchangeProvider(private val opaConfig: OPAConfi
     }
 
     // The gate itself: full tokens ONLY in status bound.
-    val clientData = ZetaGuardDataService(DefaultEMCreator(session)).findClientData(client.clientId)
+    val clientData = ZetaGuardDataService(session).findClientData(client.clientId)
+
     if (clientData == null || clientData.registrationStatus != ClientRegistrationStatus.CONFIRMED) {
       raiseError(
           Errors.INVALID_TOKEN,

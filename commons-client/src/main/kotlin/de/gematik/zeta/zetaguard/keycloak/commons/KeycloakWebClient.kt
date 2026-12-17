@@ -39,7 +39,7 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.KeycloakError
 import de.gematik.zeta.zetaguard.keycloak.commons.server.KeycloakSuccessResponse
 import de.gematik.zeta.zetaguard.keycloak.commons.server.NONCE_FULL_PATH
 import de.gematik.zeta.zetaguard.keycloak.commons.server.OIDC_CLIENT_REGISTRATION_PATH
-import de.gematik.zeta.zetaguard.keycloak.commons.server.OPENID_FEDERATION_ALIAS
+import de.gematik.zeta.zetaguard.keycloak.commons.server.OPENID_FEDERATION_PATH
 import de.gematik.zeta.zetaguard.keycloak.commons.server.WELLKNOWN_PROVIDER_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ZETA_REALM
 import de.gematik.zeta.zetaguard.keycloak.commons.server.message
@@ -360,7 +360,7 @@ class KeycloakWebClient private constructor(hostname: String, port: Int) : Keycl
   fun fetchWellKnownJson() = getString(uriBuilder().wellknownUrl(WELLKNOWN_PROVIDER_ID))
 
   /** @param accept the Accept header to send, none if null */
-  fun fetchEntityStatement(accept: String? = APPLICATION_JSON.mimeType) = getString(uriBuilder().wellknownUrl(OPENID_FEDERATION_ALIAS), accept)
+  fun fetchEntityStatement(accept: String? = APPLICATION_JSON.mimeType) = getString(uriBuilder().wellknownUrl(OPENID_FEDERATION_PATH), accept)
 
   fun fetchJwks(): KeycloakResponse<JSONWebKeySet> {
     val request = get(uriBuilder().jwksCertificatesUrl()).addJsonHeaders()

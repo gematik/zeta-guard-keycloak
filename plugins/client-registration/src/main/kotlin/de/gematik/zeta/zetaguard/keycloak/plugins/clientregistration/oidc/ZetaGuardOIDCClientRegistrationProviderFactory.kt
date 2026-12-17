@@ -23,7 +23,6 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.oidc
 
-import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import org.keycloak.models.KeycloakSession
 import org.keycloak.services.clientregistration.oidc.OIDCClientRegistrationProvider
@@ -32,7 +31,7 @@ import org.keycloak.services.clientregistration.oidc.OIDCClientRegistrationProvi
 class ZetaGuardOIDCClientRegistrationProviderFactory : OIDCClientRegistrationProviderFactory() {
   override fun create(session: KeycloakSession) =
       ZetaGuardOIDCClientRegistrationProvider(
-          ZetaGuardDataService(DefaultEMCreator(session)),
+          ZetaGuardDataService(session),
           OIDCClientRegistrationProvider(session),
           session
       )

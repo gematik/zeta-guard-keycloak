@@ -23,9 +23,11 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement
 
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EMAIL_OTP_STORE_PREFIX
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPMailer
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPService
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.EMAIL_OTP_MAX_ATTEMPTS
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.EMAIL_OTP_STORE_PREFIX
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.EMAIL_OTP_TTL_SECONDS
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.EmailOTPMailer
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.EmailOTPService
 import de.gematik.zeta.zetaguard.keycloak.commons.events.DETAIL_ZETA_USER
 import de.gematik.zeta.zetaguard.keycloak.commons.events.ClientRemovalReason
 import de.gematik.zeta.zetaguard.keycloak.commons.events.ZetaActor
@@ -40,6 +42,7 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAuthMethod
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientRegistrationStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.server.MediaTypes
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCode
+import de.gematik.zeta.zetaguard.keycloak.commons.server.reportFloodingAttack
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SecurityEventLogger
 import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
@@ -54,6 +57,7 @@ import io.mockk.justRun
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.spyk
 import io.mockk.unmockkAll
 import io.mockk.verify
 import jakarta.ws.rs.core.Response
@@ -96,6 +100,7 @@ class EmailChangeHandlerTest :
     lateinit var clients: ClientProvider
     lateinit var singleUse: SingleUseObjectProvider
     lateinit var session: KeycloakSession
+    lateinit var otpService: EmailOTPService
     lateinit var dataService: ZetaGuardDataService
 
     fun clientData(id: String, status: ClientRegistrationStatus?, authMethod: ClientAuthMethod = ClientAuthMethod.SEK_IDP): ZetaGuardClientData =
@@ -133,20 +138,23 @@ class EmailChangeHandlerTest :
             every { clients() } returns clients
             every { singleUseObjects() } returns singleUse
           }
+      session.stubClientRateLimit()
+      // the real service on the mocked store, so that invalidations reach the store
+      otpService = session.stubEmailOTPService(spyk(EmailOTPService(session, EMAIL_OTP_MAX_ATTEMPTS, EMAIL_OTP_TTL_SECONDS)))
       dataService =
           mockk<ZetaGuardDataService> {
             every { findClientData(CALLER_ID) } returns callerData
             justRun { deleteClientData(any()) }
           }
 
-      mockkObject(EmailOTPService, EmailOTPMailer)
+      mockkObject(EmailOTPMailer)
       mockkObject(SecurityEventLogger)
       mockkStatic(ZETA_EVENTS)
       mockkStatic(ZETA_ADMIN_EVENTS)
       justRun { logZetaAdminEvent(any(), any(), any(), any(), any(), any()) }
       justRun { fireZetaEvent(any(), any(), any(), any(), any(), any(), any()) }
       justRun { fireClientRemoved(any(), any(), any(), any(), any(), any()) }
-      every { EmailOTPService.issue(session, CALLER_ID, NEW_EMAIL) } returns OTP
+      every { otpService.issueOTP(CALLER_ID, NEW_EMAIL) } returns OTP
       justRun { EmailOTPMailer.send(any(), any(), any()) }
     }
 
@@ -190,12 +198,41 @@ class EmailChangeHandlerTest :
       verify(exactly = 0) { user.setSingleAttribute(any(), any<String>()) }
     }
 
+    "a client exceeding its rate limit gets 429 tooManyRequests, an attack is reported and no code is sent" {
+      session.stubClientRateLimit(granted = false)
+      mockkStatic(ATTACK_DETECTION_LOGGER)
+      justRun { session.reportFloodingAttack(any(), any(), any()) }
+
+      val response = handler().handle(callerData, body())
+
+      response.status shouldBe 429
+      response.mediaType.toString() shouldBe MediaTypes.PROBLEM_JSON
+      response.entityMap()["code"] shouldBe ProblemCode.TOO_MANY_REQUESTS.value
+      verify { session.reportFloodingAttack(match { CALLER_ID in it }, any(), any()) }
+      verify(exactly = 0) { otpService.issueOTP(any(), any()) }
+      verify(exactly = 0) { user.setSingleAttribute(any(), any<String>()) }
+    }
+
+    "an address exceeding its rate limit gets 429 tooManyRequests, an attack is reported and no code is sent" {
+      session.stubEmailRateLimit(granted = false)
+      mockkStatic(ATTACK_DETECTION_LOGGER)
+      justRun { session.reportFloodingAttack(any(), any(), any()) }
+
+      val response = handler().handle(callerData, body())
+
+      response.status shouldBe 429
+      response.entityMap()["code"] shouldBe ProblemCode.TOO_MANY_REQUESTS.value
+      verify { session.reportFloodingAttack(any(), any(), any()) }
+      verify(exactly = 0) { otpService.issueOTP(any(), any()) }
+      verify(exactly = 0) { user.setSingleAttribute(any(), any<String>()) }
+    }
+
     "changing to the current verified address is an idempotent no-op" {
       val response = handler().handle(callerData, body(newEmail = OLD_EMAIL.uppercase()))
 
       response.status shouldBe 202
       response.entityMap() shouldBe mapOf("status" to "verified")
-      verify(exactly = 0) { EmailOTPService.issue(any(), any(), any()) }
+      verify(exactly = 0) { otpService.issueOTP(any(), any()) }
       verify(exactly = 0) { user.setSingleAttribute(any(), any<String>()) }
     }
 

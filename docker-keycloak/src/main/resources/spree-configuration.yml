@@ -31,7 +31,11 @@ entities:
 
   - entity:
       name: org.keycloak.models.jpa.entities.FederatedIdentityEntity
-
+      primary_key:
+        class_name: org.keycloak.models.jpa.entities.FederatedIdentityEntity$Key
+        properties:
+          - name: identityProvider
+          - name: user
 
   - entity:
       name: org.keycloak.models.jpa.entities.CredentialEntity
@@ -107,6 +111,53 @@ entities:
             check_query: true
       table_checksum_enabled: true  # removal has abuse potential
       # NOTE: live refresh uses Infinispan, only flushed to DB for restart persistence
+
+  # Persistent user sessions (feature persistent-user-sessions, table OFFLINE_USER_SESSION holds online and offline sessions)
+  # Encryption only, no integrity: sessions are written on every login, refresh and logout, partly by bulk updates
+  # (not supported by the integrity provider), and the client session key has five components (at most two supported).
+  # NOTE: Older Spree integrity providers (< 2.0.12) still write row checksums for these entities during the initial
+  # conversion and crypto updates (SPREE_ENABLE_INTEGRITY_CHECK=true); they are neither checked nor removed later.
+  - entity:
+      name: org.keycloak.models.jpa.session.PersistentUserSessionEntity
+      encrypted_properties:
+        - name: data
+      row_checksum_enabled: false
+      primary_key:
+        class_name: org.keycloak.models.jpa.session.PersistentUserSessionEntity$Key
+        properties:
+          - name: offline
+          - name: userSessionId
+
+#  - entity:
+#      name: org.keycloak.models.jpa.session.PersistentClientSessionEntity
+#      encrypted_properties:
+#        - name: data
+#      row_checksum_enabled: false
+#      primary_key:
+#        class_name: org.keycloak.models.jpa.session.PersistentClientSessionEntity$Key
+#        properties:
+#          - name: clientId
+#          - name: clientStorageProvider
+#          - name: externalClientId
+#          - name: offline
+
+
+  # 𝝵-Guard entities, encryption only: the integrity provider handles row checksums for org.keycloak.* classes only.
+  # NOTE: Requires Spree integrity provider >= 2.0.12. With older versions and SPREE_ENABLE_INTEGRITY_CHECK=true, the
+  # initial conversion and crypto updates try to compute row checksums for these entities and fail if the tables contain rows.
+
+  - entity:
+      name: de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
+      encrypted_properties:
+        - name: sessionData
+      row_checksum_enabled: false
+
+  - entity:
+      # EVENT_DATA is @Lob: with the encrypting type, it is bound as plain text instead of a PostgreSQL large object
+      name: de.gematik.zeta.zetaguard.keycloak.plugins.adminevents.storage.AdminEventLog
+      encrypted_properties:
+        - name: event
+      row_checksum_enabled: false
 
 
   # Realm configuration, created only once

@@ -23,9 +23,11 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.emailbinding
 
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PLATFORM
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_ID
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_VERSION
 import de.gematik.zeta.zetaguard.keycloak.commons.JsonUtil.toObject
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.OpaSessionContext
-import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_CLIENT_STATEMENT_RAW
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_ACR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_AMR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_KVNR
@@ -40,7 +42,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.SCOPE_COMPLETE_REGISTRA
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SCOPE_EMAIL_BINDING
 import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
 import de.gematik.zeta.zetaguard.keycloak.commons.server.permitMobileIssuance
-import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.MOCK_MOBILE_CLIENT_STATEMENT
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OpaGateEnforcer
@@ -247,7 +248,7 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
       opaInput.captured.scopes shouldBe listOf("openid", "profile", SCOPE_EMAIL_BINDING, SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION)
       opaInput.captured.audiences shouldBe listOf("https://fachdienst.example")
       opaInput.captured.clientId shouldBe "mobile-client-uuid"
-      opaInput.captured.clientPlatform shouldBe "apple"
+      opaInput.captured.clientPlatform shouldBe "Linux"
       opaInput.captured.authenticationMethodsReferences shouldBe listOf("mfa")
       opaInput.captured.authenticationContextClassReference shouldBe "abc"
       opaInput.captured.userIdentifier shouldBe "X110123456"
@@ -373,8 +374,9 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
     val client = mockk<ClientModel>(relaxed = true)
     every { client.clientId } returns "mobile-client"
     every { client.id } returns "mobile-client-uuid"
-    every { client.getAttribute(ATTRIBUTE_CLIENT_STATEMENT_RAW) } returns MOCK_MOBILE_CLIENT_STATEMENT
-    every { client.attributes } returns mapOf(ATTRIBUTE_CLIENT_STATEMENT_RAW to MOCK_MOBILE_CLIENT_STATEMENT)
+    every { client.getAttribute(PROPERTY_PLATFORM) } returns "Linux"
+    every { client.getAttribute(PROPERTY_PRODUCT_VERSION) } returns "0.0.1"
+    every { client.getAttribute(PROPERTY_PRODUCT_ID) } returns "jens"
     every { anyConstructed<ZetaGuardDataService>().findClientData("mobile-client") } returns clientData
 
     val wrapper = mockk<OIDCAdvancedConfigWrapper>()
@@ -407,7 +409,7 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
     val keycloakContext = mockk<KeycloakContext>(relaxed = true)
     every { keycloakContext.uri } returns uriInfo
     every { keycloakContext.connection.remoteAddr } returns "10.0.0.1"
-    every { keycloakContext.requestHeaders } returns null
+    every { keycloakContext.httpRequest.httpHeaders } returns null
 
     val session = mockk<KeycloakSession>(relaxed = true)
     every { session.context } returns keycloakContext
@@ -498,11 +500,11 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
   private fun bindingToken(): String = unsignedToken(SCOPE_COMPLETE_REGISTRATION_BY_EMAIL_VERIFICATION)
 
   private fun unsignedToken(scope: String): String {
-    val now = Time.currentTime().toLong()
+    val now = Time.currentTimeSeconds()
     val token =
         AccessToken().apply {
           this.scope = scope
-          issuedFor = "mobile-client"
+          issuedFor("mobile-client")
           exp(now + 300)
           iat(now)
         }
@@ -511,7 +513,7 @@ class ZetaGuardEmailBindingTokenExchangeProviderTest : FunSpec() {
 
   private fun accessToken(issuedFor: String, scope: String, boundThumbprint: String? = CLIENT_KEY_THUMBPRINT): AccessToken =
       AccessToken().apply {
-        this.issuedFor = issuedFor
+        issuedFor(issuedFor)
         this.scope = scope
         this.sessionId = "session-1"
         boundThumbprint?.let { confirmation = AccessToken.Confirmation().apply { keyThumbprint = it } }

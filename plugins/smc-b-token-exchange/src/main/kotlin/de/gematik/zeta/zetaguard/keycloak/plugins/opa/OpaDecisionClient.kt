@@ -24,6 +24,7 @@
 package de.gematik.zeta.zetaguard.keycloak.plugins.opa
 
 import com.fasterxml.jackson.databind.JsonNode
+import de.gematik.zeta.zetaguard.keycloak.commons.orElseUnknown
 import de.gematik.zeta.zetaguard.keycloak.commons.server.logger
 import java.nio.charset.StandardCharsets
 import org.apache.http.HttpHeaders
@@ -88,7 +89,7 @@ object OpaDecisionClient {
     val resultNode = node["result"]
 
     if (resultNode == null) {
-      val decisionId = node["decision_id"]?.asText() ?: "unknown"
+      val decisionId = node["decision_id"]?.asText().orElseUnknown()
       log.warnf("OPA TokenPolicy response has no 'result' field (decision_id=%s) — bundle may not be loaded or policy path is wrong", decisionId)
       return Decision.Error(null)
     }

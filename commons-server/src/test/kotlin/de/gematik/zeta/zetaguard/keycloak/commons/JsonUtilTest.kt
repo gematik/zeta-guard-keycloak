@@ -44,7 +44,7 @@ class JsonUtilTest : FunSpec() {
             subject = "jens"
             sessionId = "sid"
           }
-      val refreshToken = RefreshToken(accessToken).apply { audience("HiFidelity") }
+      val refreshToken = RefreshToken(accessToken, AccessToken.Confirmation(), "provider").apply { audience("HiFidelity") }
       val newRefreshToken = refreshToken.toJSON().toObjectWithCreator<MyRefreshToken>(mapOf("token" to refreshToken))
 
       newRefreshToken::class shouldBe MyRefreshToken::class
@@ -57,6 +57,6 @@ class JsonUtilTest : FunSpec() {
   }
 }
 
-class MyRefreshToken @JsonCreator constructor(@JacksonInject("token") token: RefreshToken) : RefreshToken(token) {
+class MyRefreshToken @JsonCreator constructor(@JacksonInject("token") token: RefreshToken) : RefreshToken(token, Confirmation(),"provider") {
   override fun getCategory(): TokenCategory = TokenCategory.ID
 }

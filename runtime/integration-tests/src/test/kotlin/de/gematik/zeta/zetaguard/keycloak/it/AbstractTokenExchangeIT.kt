@@ -72,8 +72,8 @@ abstract class AbstractTokenExchangeIT : ZetaGuardFunSpecIT() {
               subject(ZETA_CLIENT)
               issuedFor(ZETA_CLIENT)
               audience(clientAssertionAudience)
-              exp(Time.currentTime() + EXPIRATION)
-              iat(Time.currentTime().toLong())
+              exp(Time.currentTimeSeconds() + EXPIRATION)
+              iat(Time.currentTimeSeconds())
               this.nonce = nonce
             }
         )
@@ -106,8 +106,8 @@ abstract class AbstractTokenExchangeIT : ZetaGuardFunSpecIT() {
               issuedFor(CLIENT_C_ID)
               subject(smcb.telematikId)
               audience(*smcbTokenAudience.toTypedArray())
-              if (withExp) exp(Time.currentTime() + expOffsetSeconds)
-              if (withIat) iat(Time.currentTime() + iatOffsetSeconds)
+              if (withExp) exp(Time.currentTimeSeconds() + expOffsetSeconds)
+              if (withIat) iat(Time.currentTimeSeconds() + iatOffsetSeconds)
               this.nonce = nonce
               clientKeyJkt?.let { setOtherClaims(CLAIM_CLIENT_KEY, mapOf(CLAIM_JKT to it)) }
               dpopKeyJkt?.let { setOtherClaims(CLAIM_DPOP_KEY, mapOf(CLAIM_JKT to it)) }
@@ -139,8 +139,8 @@ abstract class AbstractTokenExchangeIT : ZetaGuardFunSpecIT() {
           issuedFor(CLIENT_C_ID)
           subject(smcb.telematikId)
           audience(*smcbTokenAudience.toTypedArray())
-          exp(Time.currentTime() + EXPIRATION)
-          iat(Time.currentTime().toLong())
+          exp(Time.currentTimeSeconds() + EXPIRATION)
+          iat(Time.currentTimeSeconds())
           this.nonce = nonce
           setOtherClaims(CLAIM_CLIENT_KEY, mapOf(CLAIM_JKT to clientKeyJkt))
           setOtherClaims(CLAIM_DPOP_KEY, mapOf(CLAIM_JKT to dpopKeyJkt))
@@ -167,8 +167,8 @@ abstract class AbstractTokenExchangeIT : ZetaGuardFunSpecIT() {
           subject(ZETA_CLIENT)
           issuedFor(ZETA_CLIENT)
           audience(clientAssertionAudience)
-          exp(Time.currentTime() + EXPIRATION)
-          iat(Time.currentTime().toLong())
+          exp(Time.currentTimeSeconds() + EXPIRATION)
+          iat(Time.currentTimeSeconds())
           this.nonce = nonce
           createOtherClaims(ZETA_CLIENT, nonce, clientAssertionTokenGenerator.keys).forEach { (k, v) -> setOtherClaims(k, v) }
         }

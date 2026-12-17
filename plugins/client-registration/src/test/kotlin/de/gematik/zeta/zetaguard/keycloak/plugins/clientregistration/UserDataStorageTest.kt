@@ -23,9 +23,10 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration
 
-import de.gematik.zeta.zetaguard.keycloak.client_assertion.ClientStatementData
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PLATFORM
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_ID
+import de.gematik.zeta.zetaguard.keycloak.client_assertion.PROPERTY_PRODUCT_VERSION
 import de.gematik.zeta.zetaguard.keycloak.commons.JsonUtil.toJSON
-import de.gematik.zeta.zetaguard.keycloak.commons.JsonUtil.toObject
 import de.gematik.zeta.zetaguard.keycloak.commons.secondsToLocalDateTime
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAttestationState
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAuthMethod
@@ -33,10 +34,12 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientRegistrationStatu
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import org.keycloak.models.ClientModel
 
 class UserDataStorageTest : AbstractUserDataTest() {
   init {
-
     test("basic persistence") {
       val clientData2 = dataService.createClientData("client2", ClientAuthMethod.SMC_B)
       val userData2 = dataService.createUserData("user2")
@@ -100,15 +103,20 @@ class UserDataStorageTest : AbstractUserDataTest() {
       // Realistic size: the policy engine input is a few KB, well beyond a default VARCHAR(255)
       val scopes = (1..200).map { "scope-$it" }
       val opaInput = mapOf("input" to mapOf("version" to "1.0", "authorization_request" to mapOf("scopes" to scopes))).toJSON()
+      val client = mockk<ClientModel>()
 
-      created.updateFrom(MOCK_MOBILE_CLIENT_STATEMENT.toObject<ClientStatementData>())
+      every { client.getAttribute(PROPERTY_PLATFORM) } returns "Linux"
+      every { client.getAttribute(PROPERTY_PRODUCT_VERSION) } returns "0.0.1"
+      every { client.getAttribute(PROPERTY_PRODUCT_ID) } returns "jens"
+
+      created.updateFrom(client)
       created.storeSessionData(opaInput)
 
       newTransaction()
       val clientData = dataService.findClientData(created.id).shouldNotBeNull()
-      clientData.platform shouldBe "apple"
-      clientData.productId shouldBe "demo_client"
-      clientData.productVersion shouldBe "0.1.0"
+      clientData.platform shouldBe "Linux"
+      clientData.productId shouldBe "jens"
+      clientData.productVersion shouldBe "0.0.1"
       clientData.os shouldBe "iOS"
       clientData.osVersion shouldBe "17.5.1"
       clientData.deviceModel shouldBe "iPhone15,3"

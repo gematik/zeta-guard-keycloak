@@ -24,6 +24,7 @@
 package de.gematik.zeta.zetaguard.keycloak.plugins.refresh_token
 
 import de.gematik.zeta.zetaguard.keycloak.commons.JsonUtil.toObject
+import de.gematik.zeta.zetaguard.keycloak.commons.orElseUnknown
 import de.gematik.zeta.zetaguard.keycloak.commons.opa.OpaSessionContext
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_KVNR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILE_OPA_CONTEXT
@@ -72,11 +73,11 @@ internal fun lacksMobileGateDecision(userSession: UserSessionModel, replay: Refr
     }
 
 internal fun buildRefreshOpaInput(
-	session: KeycloakSession,
-	refreshToken: RefreshToken,
-	replay: RefreshOpaReplay,
-	ipAddress: String?,
-	previousIpAddress: String?,
+    session: KeycloakSession,
+    refreshToken: RefreshToken,
+    replay: RefreshOpaReplay,
+    ipAddress: String?,
+    previousIpAddress: String?,
 ): OpaGateInput {
   @Suppress("UNCHECKED_CAST")
   val rawRequestedScopes = session.getAttribute(ATTRIBUTE_REQUESTED_SCOPES, String::class.java)
@@ -87,55 +88,55 @@ internal fun buildRefreshOpaInput(
       val data = replay.data
       val scopes = requestedScopes ?: data.scopes ?: refreshToken.scope.toScopes()
 
-	    OpaGateInput(
-		    grantType = OAuth2Constants.REFRESH_TOKEN,
-		    scopes = scopes.toList(),
-		    audiences = data.audiences,
-		    ipAddress = ipAddress,
-		    userProfessionOid = refreshToken.otherClaims[CLAIM_PROFESSION_OID] as? String,
-		    clientProductID = refreshToken.otherClaims[CLAIM_PRODUCT_ID] as? String,
-		    clientProductVersion = refreshToken.otherClaims[CLAIM_PRODUCT_VERSION] as? String,
-		    authenticationMethodsReferences = data.authenticationMethodsReferences,
-		    authenticationContextClassReference = data.authenticationContextClassReference,
-		    clientId = data.clientId,
-		    clientPlatform = data.clientPlatform,
-		    clientRegistrationTimestamp = data.clientRegistrationTimestamp,
-		    postureType = data.postureType,
-		    previousIpAddress = data.previousIpAddress,
-		    userIdentifier = data.telematikID,
-		    userCommonName = data.subjectCommonName,
-		    userOrganizationName = data.subjectOrganisation,
-		    deviceInfo = data.deviceInfo,
-		    attestationTimestamp = data.attestationTimestamp,
-	    )
+      OpaGateInput(
+          grantType = OAuth2Constants.REFRESH_TOKEN,
+          scopes = scopes.toList(),
+          audiences = data.audiences,
+          ipAddress = ipAddress,
+          userProfessionOid = refreshToken.otherClaims[CLAIM_PROFESSION_OID] as? String,
+          clientProductID = refreshToken.otherClaims[CLAIM_PRODUCT_ID] as? String,
+          clientProductVersion = refreshToken.otherClaims[CLAIM_PRODUCT_VERSION] as? String,
+          authenticationMethodsReferences = data.authenticationMethodsReferences,
+          authenticationContextClassReference = data.authenticationContextClassReference,
+          clientId = data.clientId,
+          clientPlatform = data.clientPlatform,
+          clientRegistrationTimestamp = data.clientRegistrationTimestamp,
+          postureType = data.postureType,
+          previousIpAddress = data.previousIpAddress,
+          userIdentifier = data.telematikID,
+          userCommonName = data.subjectCommonName,
+          userOrganizationName = data.subjectOrganisation,
+          deviceInfo = data.deviceInfo,
+          attestationTimestamp = data.attestationTimestamp,
+      )
     }
 
     is RefreshOpaReplay.Mobile -> {
       val data = replay.data
       val scopes = requestedScopes ?: data.scopes ?: refreshToken.scope.toScopes()
 
-	    OpaGateInput(
-		    grantType = OAuth2Constants.REFRESH_TOKEN,
-		    scopes = scopes.toList(),
-		    audiences = data.audiences,
-		    ipAddress = ipAddress,
-		    userProfessionOid = data.userProfessionOid ?: refreshToken.otherClaims[CLAIM_PROFESSION_OID] as? String,
-		    clientProductID = data.clientProductID ?: refreshToken.otherClaims[CLAIM_PRODUCT_ID] as? String,
-		    clientProductVersion = data.clientProductVersion ?: refreshToken.otherClaims[CLAIM_PRODUCT_VERSION] as? String,
-		    authenticationMethodsReferences = data.authenticationMethodsReferences.orEmpty(),
-		    authenticationContextClassReference = data.authenticationContextClassReference,
-		    clientId = data.clientId,
-		    clientPlatform = data.clientPlatform,
-		    clientRegistrationTimestamp = data.clientRegistrationTimestamp,
-		    postureType = data.postureType,
-		    previousIpAddress = previousIpAddress ?: "Unknown",
-		    userIdentifier = data.userIdentifier,
-		    userCommonName = data.userCommonName,
-		    userOrganizationName = data.userOrganizationName,
-		    userBirthdate = data.userBirthdate,
-		    deviceInfo = data.deviceInfo,
-		    attestationTimestamp = data.attestationTimestamp,
-	    )
+      OpaGateInput(
+          grantType = OAuth2Constants.REFRESH_TOKEN,
+          scopes = scopes.toList(),
+          audiences = data.audiences,
+          ipAddress = ipAddress,
+          userProfessionOid = data.userProfessionOid ?: refreshToken.otherClaims[CLAIM_PROFESSION_OID] as? String,
+          clientProductID = data.clientProductID ?: refreshToken.otherClaims[CLAIM_PRODUCT_ID] as? String,
+          clientProductVersion = data.clientProductVersion ?: refreshToken.otherClaims[CLAIM_PRODUCT_VERSION] as? String,
+          authenticationMethodsReferences = data.authenticationMethodsReferences.orEmpty(),
+          authenticationContextClassReference = data.authenticationContextClassReference,
+          clientId = data.clientId,
+          clientPlatform = data.clientPlatform,
+          clientRegistrationTimestamp = data.clientRegistrationTimestamp,
+          postureType = data.postureType,
+          previousIpAddress = previousIpAddress.orElseUnknown(),
+          userIdentifier = data.userIdentifier,
+          userCommonName = data.userCommonName,
+          userOrganizationName = data.userOrganizationName,
+          userBirthdate = data.userBirthdate,
+          deviceInfo = data.deviceInfo,
+          attestationTimestamp = data.attestationTimestamp,
+      )
     }
   }
 }

@@ -40,7 +40,7 @@ val KeycloakSession.tracingProvider: TracingProvider
 val KeycloakSession.serverHost: String get() = context.authServerUrl.host
 
 val KeycloakSession.clientIP: String?
-  get() = Either.catch { resolveClientIP(context.connection?.remoteAddr) { context.requestHeaders?.getHeaderString(it) } }.getOrNull()
+  get() = Either.catch { resolveClientIP(context.connection?.remoteAddr) { context.httpRequest.httpHeaders?.getHeaderString(it) } }.getOrNull()
 
 /**
  * Allow the access token mapper to issue KVNR claims to [client] within the current request.

@@ -104,7 +104,7 @@ class RefreshOpaReplayTest : FunSpec() {
     }
 
     test("mobile refresh replays stored scopes and audiences into the OPA input") {
-      val refreshToken = RefreshToken(AccessToken()).apply { scope = "should-not-win" }
+      val refreshToken = refreshToken("should-not-win")
       val input = buildRefreshOpaInput(session, refreshToken, RefreshOpaReplay.Mobile(mobileContext()), "10.0.0.1", "10.0.0.2")
 
       input.grantType shouldBe OAuth2Constants.REFRESH_TOKEN
@@ -126,7 +126,7 @@ class RefreshOpaReplayTest : FunSpec() {
     }
 
     test("SMC-B refresh replays the certificate's common and organization name into the OPA input") {
-      val refreshToken = RefreshToken(AccessToken()).apply { scope = "openid" }
+      val refreshToken = refreshToken("openid")
       val input = buildRefreshOpaInput(session, refreshToken, RefreshOpaReplay.Smcb(smcbData()), "10.0.0.1", null)
 
       input.userIdentifier shouldBe "1-SMC-B-test"
@@ -136,7 +136,7 @@ class RefreshOpaReplayTest : FunSpec() {
     }
 
     test("SMC-B refresh replays the stored attestation timestamp into the OPA input") {
-      val refreshToken = RefreshToken(AccessToken()).apply { scope = "openid" }
+      val refreshToken = refreshToken("openid")
       val input = buildRefreshOpaInput(session, refreshToken, RefreshOpaReplay.Smcb(smcbData()), "10.0.0.1", null)
 
       input.clientRegistrationTimestamp shouldBe 1L
@@ -144,7 +144,7 @@ class RefreshOpaReplayTest : FunSpec() {
     }
 
     test("mobile refresh falls back to the refresh-token scope when the snapshot has none") {
-      val refreshToken = RefreshToken(AccessToken()).apply { scope = "openid profile" }
+      val refreshToken = refreshToken("openid profile")
       val legacy = OpaSessionContext(
           accessTokenTTL = Duration.ofSeconds(111),
           refreshTokenTTL = Duration.ofSeconds(600),
@@ -160,7 +160,7 @@ class RefreshOpaReplayTest : FunSpec() {
     test("scopes from request win by default") {
       every { session.getAttribute(ATTRIBUTE_REQUESTED_SCOPES, String::class.java) } returns "openid email"
 
-      val refreshToken = RefreshToken(AccessToken()).apply { scope = "openid profile" }
+      val refreshToken = refreshToken("openid profile")
       val legacy = OpaSessionContext(
           accessTokenTTL = Duration.ofSeconds(111),
           refreshTokenTTL = Duration.ofSeconds(600),
@@ -173,6 +173,9 @@ class RefreshOpaReplayTest : FunSpec() {
       input.attestationTimestamp shouldBe null
     }
   }
+
+  private fun refreshToken(scope: String): RefreshToken = RefreshToken(AccessToken(), AccessToken.Confirmation(), "provider")
+      .apply { this.scope = scope }
 
   private fun mobileContext() =
       OpaSessionContext(

@@ -32,7 +32,7 @@ import java.net.URI
 import org.keycloak.OAuth2Constants.DPOP_DEFAULT_ALGORITHM
 import org.keycloak.OAuth2Constants.DPOP_JWT_HEADER_TYPE
 import org.keycloak.common.util.SecretGenerator
-import org.keycloak.common.util.Time.currentTime
+import org.keycloak.common.util.Time.currentTimeSeconds
 import org.keycloak.jose.jws.JWSBuilder
 import org.keycloak.jose.jws.JWSHeader
 import org.keycloak.jose.jws.crypto.HashUtils
@@ -54,7 +54,7 @@ object DPoPTokenGenerator : AbstractTokenGenerator() {
         id(SecretGenerator.getInstance().generateSecureID())
         httpMethod = HttpMethod.POST
         httpUri = endpointURL.toString()
-        iat(currentTime().toLong())
+        iat(currentTimeSeconds())
         accessTokenHash = HashUtils.accessTokenHash(DPOP_DEFAULT_ALGORITHM.toString(), accessToken, true)
         setOtherClaims(NONCE, nonce)
       }
@@ -67,7 +67,7 @@ object DPoPTokenGenerator : AbstractTokenGenerator() {
             SecretGenerator.getInstance().generateSecureID(),
             HttpMethod.POST,
             endpointURL.toString(),
-            currentTime().toLong(),
+            currentTimeSeconds(),
             jwsRsaHeader,
             keys.keypair.private,
             accessToken,

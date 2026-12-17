@@ -27,6 +27,7 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAttestationState
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientAuthMethod
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientRegistrationStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
+import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
 import de.gematik.zeta.zetaguard.keycloak.jpa.EntityManagerCreator
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.COUNT_CLIENTS
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.DELETE_CLIENT_DATA
@@ -36,11 +37,14 @@ import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.LOCK_
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardUserData
 import jakarta.persistence.EntityManager
+import org.keycloak.models.KeycloakSession
 
 class ZetaGuardDataService
 /** @param emCreator A lambda that provides an [EntityManager] instance for database operations. */
 constructor(emCreator: EntityManagerCreator) {
   private val entityManager by lazy { emCreator.invoke() }
+
+  constructor(keycloakSession: KeycloakSession) : this(DefaultEMCreator(keycloakSession))
 
   /**
    * Create client data at registration time

@@ -137,7 +137,7 @@ val ZetaGuardOIDCClientRequestRepresentation.jwk: Either<Throwable, JWK>
 
 fun ZetaGuardOIDCClientRequestRepresentation.nonce(): ByteArray? = nonce?.fromBase64()
 
-// ZF-0100, ZETAP-2208: remove unused URIs that potentially may cause unwanted HTTP traffic
+// Remove unused URIs that potentially may cause unwanted HTTP traffic
 fun OIDCClientRepresentation.stripURIs() = apply {
   sectorIdentifierUri = null
   jwksUri = null

@@ -33,7 +33,7 @@ import org.keycloak.common.util.SecretGenerator
 /**
  * Create 128-Bit [nonces](https://de.wikipedia.org/wiki/Nonce) encoded in [BASE64](https://de.wikipedia.org/wiki/Base64).
  *
- * Nonces will be stored in memory until they expire (by default after 1 hour), or they are used in a token exchange.
+ * Nonces will be stored in memory until they expire (by default after 1 hour), or are consumed.
  */
 class NonceFactory(private val timeProvider: TimeProvider, private val nonceTimeToLive: Duration) {
   private val secretGenerator = SecretGenerator.getInstance()

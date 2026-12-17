@@ -34,6 +34,7 @@ import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import de.gematik.zeta.zetaguard.keycloak.commons.server.EC_CURVE_P256
 import de.gematik.zeta.zetaguard.keycloak.commons.server.TYPE_ENTITY_STATEMENT
+import de.gematik.zeta.zetaguard.keycloak.commons.server.TYPE_IDP_LIST
 import de.gematik.zeta.zetaguard.keycloak.commons.server.signData
 import java.nio.charset.StandardCharsets
 import java.security.KeyPair
@@ -59,6 +60,7 @@ private val instanceCounter = AtomicInteger()
 enum class FederationEndpoint {
   FEDMASTER_STATEMENT,
   FEDMASTER_FETCH,
+  FEDMASTER_IDP_LIST,
   IDP_STATEMENT,
   SIGNED_JWKS,
   PAR,
@@ -134,16 +136,22 @@ class FederationMock : AutoCloseable {
     serve(FederationEndpoint.FEDMASTER_STATEMENT, fedmasterKey.sign(defaultFedmasterStatementBody()))
     // The Federation Master vouching for the SekIDP's federation key.
     serve(FederationEndpoint.FEDMASTER_FETCH, fedmasterKey.sign(defaultVouchBody()))
+    // The Federation Master's signed IdP list, naming the SekIDP as an identity provider.
+    serve(FederationEndpoint.FEDMASTER_IDP_LIST, idpListJws())
     serve(FederationEndpoint.IDP_STATEMENT, federationKey.sign(defaultIdpStatementBody()))
     serve(FederationEndpoint.SIGNED_JWKS, federationKey.sign(defaultSignedJwksBody()))
     serve(FederationEndpoint.PAR, """{"request_uri":"$parRequestUri","expires_in":60}""", status = 201)
   }
 
-  /** Answers [endpoint] with [body] from here on; the latest call wins. */
-  fun serve(endpoint: FederationEndpoint, body: String, status: Int = 200) {
+  /** Signs an IdP list with the Federation Master key; defaults to naming the SekIDP. */
+  fun idpListJws(body: Map<String, Any?> = defaultIdpListBody()): String =
+      fedmasterKey.sign(body, extraHeaders = mapOf("typ" to TYPE_IDP_LIST))
+
+  /** Answers [endpoint] with [body], after [delayMillis], from here on; the latest call wins. */
+  fun serve(endpoint: FederationEndpoint, body: String, status: Int = 200, delayMillis: Int = 0) {
     server.stubFor(
         any(urlPathEqualTo(path(endpoint)))
-            .willReturn(aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body))
+            .willReturn(aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body).withFixedDelay(delayMillis))
     )
   }
 
@@ -162,6 +170,7 @@ class FederationMock : AutoCloseable {
       when (endpoint) {
         FederationEndpoint.FEDMASTER_STATEMENT -> "$fedmasterUrl/.well-known/openid-federation"
         FederationEndpoint.FEDMASTER_FETCH -> "$fedmasterUrl/fetch"
+        FederationEndpoint.FEDMASTER_IDP_LIST -> "$fedmasterUrl/.well-known/idp_list"
         FederationEndpoint.IDP_STATEMENT -> "$sekIdpIssuer/.well-known/openid-federation"
         FederationEndpoint.SIGNED_JWKS -> "$sekIdpIssuer/signed-jwks"
         FederationEndpoint.PAR -> "$sekIdpIssuer/par"
@@ -174,27 +183,46 @@ class FederationMock : AutoCloseable {
       mapOf(
           "iss" to fedmasterUrl,
           "sub" to fedmasterUrl,
-          "iat" to Time.currentTime(),
-          "exp" to Time.currentTime() + STATEMENT_LIFETIME_SECONDS,
+          "iat" to Time.currentTimeSeconds(),
+          "exp" to Time.currentTimeSeconds() + STATEMENT_LIFETIME_SECONDS,
           "jwks" to mapOf("keys" to listOf(fedmasterKey.publicJwk)),
-          "metadata" to mapOf("federation_entity" to mapOf("federation_fetch_endpoint" to url(FederationEndpoint.FEDMASTER_FETCH))),
+          "metadata" to
+              mapOf(
+                  "federation_entity" to
+                      mapOf(
+                          "federation_fetch_endpoint" to url(FederationEndpoint.FEDMASTER_FETCH),
+                          "idp_list_endpoint" to url(FederationEndpoint.FEDMASTER_IDP_LIST),
+                      )
+              ),
       )
 
+  /** The Federation Master's statement about the SekIDP: it vouches for its federation key AND for its IdP role. */
   fun defaultVouchBody(): Map<String, Any?> =
       mapOf(
           "iss" to fedmasterUrl,
           "sub" to sekIdpIssuer,
-          "iat" to Time.currentTime(),
-          "exp" to Time.currentTime() + STATEMENT_LIFETIME_SECONDS,
+          "iat" to Time.currentTimeSeconds(),
+          "exp" to Time.currentTimeSeconds() + STATEMENT_LIFETIME_SECONDS,
           "jwks" to mapOf("keys" to listOf(federationKey.publicJwk)),
+          "metadata" to mapOf("openid_provider" to mapOf("issuer" to sekIdpIssuer)),
+      )
+
+  /** The Federation Master's signed IdP list; by default it names this SekIDP as an identity provider. */
+  fun defaultIdpListBody(): Map<String, Any?> =
+      mapOf(
+          "iss" to fedmasterUrl,
+          "iat" to Time.currentTimeSeconds(),
+          "exp" to Time.currentTimeSeconds() + STATEMENT_LIFETIME_SECONDS,
+          "idp_entity" to listOf(mapOf("iss" to sekIdpIssuer)),
       )
 
   fun defaultIdpStatementBody(): Map<String, Any?> =
       mapOf(
           "iss" to sekIdpIssuer,
           "sub" to sekIdpIssuer,
-          "iat" to Time.currentTime(),
-          "exp" to Time.currentTime() + STATEMENT_LIFETIME_SECONDS,
+          "iat" to Time.currentTimeSeconds(),
+          "exp" to Time.currentTimeSeconds() + STATEMENT_LIFETIME_SECONDS,
+          "jwks" to mapOf("keys" to listOf(federationKey.publicJwk)),
           "metadata" to
               mapOf(
                   "openid_provider" to
@@ -219,8 +247,8 @@ class FederationMock : AutoCloseable {
   fun defaultSignedJwksBody(): Map<String, Any?> =
       mapOf(
           "iss" to sekIdpIssuer,
-          "iat" to Time.currentTime(),
-          "exp" to Time.currentTime() + STATEMENT_LIFETIME_SECONDS,
+          "iat" to Time.currentTimeSeconds(),
+          "exp" to Time.currentTimeSeconds() + STATEMENT_LIFETIME_SECONDS,
           "keys" to listOf(protocolKey.publicJwk),
       )
 
@@ -238,8 +266,8 @@ class FederationMock : AutoCloseable {
           "iss" to sekIdpIssuer,
           "sub" to "mock-subject",
           "aud" to "zeta-guard",
-          "iat" to Time.currentTime(),
-          "exp" to Time.currentTime() + STATEMENT_LIFETIME_SECONDS,
+          "iat" to Time.currentTimeSeconds(),
+          "exp" to Time.currentTimeSeconds() + STATEMENT_LIFETIME_SECONDS,
       )
 
   override fun close() = server.stop()

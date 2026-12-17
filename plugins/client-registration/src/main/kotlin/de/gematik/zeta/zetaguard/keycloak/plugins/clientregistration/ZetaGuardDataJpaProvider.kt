@@ -33,7 +33,7 @@ import org.keycloak.connections.jpa.entityprovider.JpaEntityProvider
 class ZetaGuardDataJpaProvider : JpaEntityProvider {
   override fun getEntities(): List<Class<*>> = listOf(ZetaGuardUserData::class.java, ZetaGuardClientData::class.java)
 
-  override fun getChangelogLocation() = "META-INF/jpa-changelog-26.6.3.xml"
+  override fun getChangelogLocation() = "META-INF/jpa-changelog-client-registration.xml"
 
   override fun getFactoryId() = JPA_PROVIDER_ID
 

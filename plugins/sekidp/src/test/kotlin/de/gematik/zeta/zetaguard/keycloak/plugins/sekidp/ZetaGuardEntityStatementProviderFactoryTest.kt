@@ -47,6 +47,71 @@ class ZetaGuardEntityStatementProviderFactoryTest : ZetaGuardFunSpec() {
       )
 
       validateEntityStatementConfig(cfg).shouldBeEmpty()
+      cfg.cacheSeconds shouldBe DEFAULT_ENTITY_STATEMENT_CACHE_SECONDS
+    }
+
+    test("cache seconds are read from the environment") {
+      val cfg = resolveEntityStatementConfig(
+          env = { name, default -> if (name == "ENTITY_STATEMENT_CACHE_SECONDS") " 0 " else default },
+          requireEnv = requireFrom(),
+      )
+
+      cfg.cacheSeconds shouldBe 0L
+      validateEntityStatementConfig(cfg).shouldBeEmpty()
+    }
+
+    test("negative cache seconds or ones not below the statement's TTL produce a warning") {
+      listOf("-1", ENTITY_STATEMENT_TTL_SECONDS.toString()).forEach { value ->
+        val cfg = resolveEntityStatementConfig(
+            env = { name, default -> if (name == "ENTITY_STATEMENT_CACHE_SECONDS") value else default },
+            requireEnv = requireFrom(),
+        )
+
+        validateEntityStatementConfig(cfg) shouldContainExactly listOf(
+            "Entity statement: cache seconds must be a number between 0 and $MAX_ENTITY_STATEMENT_CACHE_SECONDS",
+        )
+      }
+    }
+
+    test("the maximum cache seconds are valid") {
+      val cfg = resolveEntityStatementConfig(
+          env = { name, default -> if (name == "ENTITY_STATEMENT_CACHE_SECONDS") MAX_ENTITY_STATEMENT_CACHE_SECONDS.toString() else default },
+          requireEnv = requireFrom(),
+      )
+
+      validateEntityStatementConfig(cfg).shouldBeEmpty()
+    }
+
+    test("cache seconds that are no number produce a warning") {
+      listOf("abc", "", "1.5", "60s").forEach { value ->
+        val cfg = resolveEntityStatementConfig(
+            env = { name, default -> if (name == "ENTITY_STATEMENT_CACHE_SECONDS") value else default },
+            requireEnv = requireFrom(),
+        )
+
+        cfg.cacheSeconds shouldBe null
+        cfg.cacheEntityStatement() shouldBe false
+        validateEntityStatementConfig(cfg) shouldContainExactly listOf(
+            "Entity statement: cache seconds must be a number between 0 and $MAX_ENTITY_STATEMENT_CACHE_SECONDS",
+        )
+      }
+    }
+
+    test("the cache is enabled only for positive cache seconds") {
+      fun cfg(cacheSeconds: Long?) = EntityStatementConfig(
+          idTokenVersions = listOf("1.0.0"),
+          clientName = "zeta-guard",
+          organizationName = "zeta-guard",
+          contactEmail = "ops@example.com",
+          productTypeVersion = "1.0.0",
+          cacheSeconds = cacheSeconds,
+      )
+
+      cfg(1).cacheEntityStatement() shouldBe true
+      cfg(DEFAULT_ENTITY_STATEMENT_CACHE_SECONDS).cacheEntityStatement() shouldBe true
+      cfg(0).cacheEntityStatement() shouldBe false
+      cfg(-1).cacheEntityStatement() shouldBe false
+      cfg(null).cacheEntityStatement() shouldBe false
     }
 
     test("valid custom config produces no warnings") {

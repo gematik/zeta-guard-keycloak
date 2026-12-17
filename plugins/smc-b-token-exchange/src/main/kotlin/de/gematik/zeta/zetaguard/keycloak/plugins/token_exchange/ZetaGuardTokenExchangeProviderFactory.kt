@@ -26,7 +26,6 @@ package de.gematik.zeta.zetaguard.keycloak.plugins.token_exchange
 import de.gematik.zeta.zetaguard.keycloak.commons.server.IntegrityProviderService
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SecurityProviderUtil.setupSecurityProviders
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ZETAGUARD_TOKEN_EXCHANGE_PROVIDER_ID
-import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.commons.OcspConfig
 import de.gematik.zeta.zetaguard.keycloak.commons.server.logger
@@ -59,7 +58,7 @@ open class ZetaGuardTokenExchangeProviderFactory : TokenExchangeProviderFactory 
 
     return ZetaGuardTokenExchangeProvider(
         integrityProviderService,
-        ZetaGuardDataService(DefaultEMCreator(session)),
+        ZetaGuardDataService(session),
         trustMaterial,
         opaConfig,
         ocspConfig,

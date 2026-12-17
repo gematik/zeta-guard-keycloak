@@ -26,8 +26,6 @@ package de.gematik.zeta.zetaguard.keycloak.plugins.clientmanagement
 import arrow.core.getOrElse
 import arrow.core.raise.either
 import arrow.core.raise.ensure
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPMailer
-import de.gematik.zeta.zetaguard.keycloak.commons.email.EmailOTPService
 import de.gematik.zeta.zetaguard.keycloak.commons.events.ClientRemovalReason
 import de.gematik.zeta.zetaguard.keycloak.commons.events.DETAIL_ZETA_USER
 import de.gematik.zeta.zetaguard.keycloak.commons.events.ZetaActor
@@ -35,7 +33,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.events.ZetaEvent
 import de.gematik.zeta.zetaguard.keycloak.commons.events.fireClientRemoved
 import de.gematik.zeta.zetaguard.keycloak.commons.events.fireZetaEvent
 import de.gematik.zeta.zetaguard.keycloak.commons.events.logZetaAdminEvent
-import de.gematik.zeta.zetaguard.keycloak.commons.maskEmail
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_USER_PENDING_EMAIL
 import de.gematik.zeta.zetaguard.keycloak.commons.server.CHALLENGE_TYPE_EMAIL_OTP
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ClientRegistrationStatus
@@ -43,11 +40,19 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.EMAIL_STATUS_PENDING
 import de.gematik.zeta.zetaguard.keycloak.commons.server.EMAIL_STATUS_VERIFIED
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ProblemCode
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SecurityEventLogger
-import de.gematik.zeta.zetaguard.keycloak.commons.server.problem
+import de.gematik.zeta.zetaguard.keycloak.commons.server.createRFC9457Response
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardUserData
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.EmailOTPMailer
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.emailOTPService
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.maskEmail
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.EMAIL_RATE_LIMIT
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.RATE_LIMIT_SERVICE_EMAIL_OTP
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.checkClientRateLimit
+import de.gematik.zeta.zetaguard.keycloak.plugins.ratelimit.checkEmailRateLimit
 import de.gematik.zeta.zetaguard.keycloak.plugins.revocation.revokeClientSessions
+import de.gematik.zeta.zetaguard.keycloak.plugins.toRFC9457Response
 import de.gematik.zeta.zetaguard.keycloak.plugins.toWritableUser
 import jakarta.ws.rs.core.Response
 import org.jboss.logging.Logger
@@ -61,11 +66,7 @@ import org.keycloak.services.validation.Validation
 
 private val logger: Logger = Logger.getLogger(EmailChangeHandler::class.java)
 
-class EmailChangeHandler(
-    private val session: KeycloakSession,
-    private val dataService: ZetaGuardDataService,
-) {
-
+class EmailChangeHandler(private val session: KeycloakSession, private val dataService: ZetaGuardDataService) {
   /**
    * Domain checks and the challenge — [clientData] is already authenticated and checked by the HTTP layer
    * ([EmailChangeResource], via [PepClientDataService]).
@@ -95,7 +96,11 @@ class EmailChangeHandler(
       return Response.status(Response.Status.ACCEPTED).entity(mapOf("status" to EMAIL_STATUS_VERIFIED)).build()
     }
 
-    val otp = EmailOTPService.issue(session, clientData.id, newEmail)
+    session.checkClientRateLimit(clientData.id, RATE_LIMIT_SERVICE_EMAIL_OTP).mapLeft { it.toRFC9457Response() }.bind()
+    session.checkEmailRateLimit(newEmail, EMAIL_RATE_LIMIT).mapLeft { it.toRFC9457Response() }.bind()
+
+    val otp = session.emailOTPService.issueOTP(clientData.id, newEmail)
+
     try {
       EmailOTPMailer.send(session, newEmail, otp)
     } catch (e: EmailException) {
@@ -149,7 +154,7 @@ class EmailChangeHandler(
         .map { it.id }
 
     pendingSiblingIds.forEach { siblingId ->
-      EmailOTPService.invalidate(session, siblingId) // drop the open challenge for the old address
+      session.emailOTPService.invalidate(siblingId) // drop the open challenge for the old address
       val sibling = realm.getClientByClientId(siblingId)
       sibling?.let {
         revokeClientSessions(session, realm, it) // their binding tokens are short-lived, but the sessions would outlive the client
@@ -164,7 +169,7 @@ class EmailChangeHandler(
     return pendingSiblingIds
   }
 
-  private fun requestProblem(text: String): Response = problem(Response.Status.BAD_REQUEST, ProblemCode.INVALID_REQUEST, text)
+  private fun requestProblem(text: String): Response = createRFC9457Response(Response.Status.BAD_REQUEST, ProblemCode.INVALID_REQUEST, text)
 
-  private fun authorizationProblem(text: String) = problem(Response.Status.UNAUTHORIZED, ProblemCode.UNAUTHORIZED, text)
+  private fun authorizationProblem(text: String) = createRFC9457Response(Response.Status.UNAUTHORIZED, ProblemCode.UNAUTHORIZED, text)
 }

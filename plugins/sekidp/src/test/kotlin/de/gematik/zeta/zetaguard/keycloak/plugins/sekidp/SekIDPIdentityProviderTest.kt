@@ -23,6 +23,7 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.plugins.sekidp
 
+import arrow.core.right
 import de.gematik.zeta.zetaguard.keycloak.commons.ZetaGuardFunSpec
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_ACR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_AMR
@@ -33,6 +34,7 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_OR
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ATTRIBUTE_MOBILEUSER_PROFESSION_OID
 import de.gematik.zeta.zetaguard.keycloak.commons.server.IntegrityProviderService
 import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_MTLS_HTTP_CLIENT_ID
+import de.gematik.zeta.zetaguard.keycloak.commons.server.SEKIDP_PARAM_IDP_ISS
 import de.gematik.zeta.zetaguard.keycloak.commons.server.lookupHttpClient
 import de.gematik.zeta.zetaguard.keycloak.commons.server.toSpicyHash
 import de.gematik.zeta.zetaguard.keycloak.plugins.sekidp.FederationEndpoint.SIGNED_JWKS
@@ -52,6 +54,8 @@ import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
 import io.mockk.runs
+import io.mockk.slot
+import jakarta.ws.rs.core.Response
 import io.mockk.unmockkConstructor
 import io.mockk.unmockkStatic
 import io.mockk.verify
@@ -61,6 +65,7 @@ import org.keycloak.broker.oidc.OIDCIdentityProviderConfig
 import org.keycloak.broker.provider.AuthenticationRequest
 import org.keycloak.broker.provider.BrokeredIdentityContext
 import org.keycloak.broker.provider.IdentityBrokerException
+import org.keycloak.broker.provider.UserAuthenticationIdentityProvider
 import org.keycloak.connections.httpclient.HttpClientProvider
 import org.keycloak.http.simple.SimpleHttp
 import org.keycloak.jose.jws.JWSInput
@@ -76,7 +81,7 @@ import org.keycloak.services.ErrorResponseException
 import org.keycloak.sessions.AuthenticationSessionModel
 import org.keycloak.util.JsonSerialization
 
-private const val NOTE_IDP_ISS = AuthorizationEndpoint.LOGIN_SESSION_NOTE_ADDITIONAL_REQ_PARAMS_PREFIX + "idp_iss"
+private const val NOTE_IDP_ISS = AuthorizationEndpoint.LOGIN_SESSION_NOTE_ADDITIONAL_REQ_PARAMS_PREFIX + SEKIDP_PARAM_IDP_ISS
 
 /** Matches Keycloak's private `OIDCIdentityProvider.BROKER_NONCE_PARAM`, which the base class reads and writes. */
 private const val NOTE_BROKER_NONCE = "BROKER_NONCE"
@@ -406,6 +411,28 @@ class SekIDPIdentityProviderTest : ZetaGuardFunSpec() {
       }
     }
 
+    context("subject of the sectoral IDP — stored as peppered hash only") {
+      test("hashes the subject before provisioning and before Keycloak looks the user up") {
+        val subject = "subject-at-the-sectoral-idp"
+        every { subject.toSpicyHash() } returns "$subject-hashed"
+        val delegate = mockk<UserAuthenticationIdentityProvider.AuthenticationCallback>()
+        val delegated = slot<BrokeredIdentityContext>()
+        val response = mockk<Response>()
+        every { delegate.authenticated(capture(delegated)) } returns response
+        var provisionedId: String? = null
+        val callback =
+            SekIDPIdentityProvider.SekIDPAuthenticationCallback(delegate, mockk(), { Unit.right() }) {
+              provisionedId = it.id
+              Unit.right()
+            }
+
+        callback.authenticated(BrokeredIdentityContext(subject, IdentityProviderModel().apply { isEnabled = true })) shouldBe response
+
+        provisionedId shouldBe "$subject-hashed"
+        delegated.captured.id shouldBe "$subject-hashed"
+      }
+    }
+
     context("nonce echo (A_29672)") {
       test("accepts an ID token echoing the nonce the client note names") {
         FederationMock().use { sekIdp ->
@@ -522,7 +549,7 @@ class SekIDPIdentityProviderTest : ZetaGuardFunSpec() {
 
           val rejection = shouldThrow<IdentityBrokerException> { provider.createAuthorizationUrl(requestFor(session)) }
 
-          rejection.reasons shouldContain "idp_iss"
+          rejection.reasons shouldContain SEKIDP_PARAM_IDP_ISS
         }
       }
 

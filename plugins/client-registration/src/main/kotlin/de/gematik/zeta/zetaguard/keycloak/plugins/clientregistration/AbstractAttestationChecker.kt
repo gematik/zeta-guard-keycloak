@@ -29,6 +29,7 @@ import arrow.core.raise.ensure
 import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.ZetaGuardOIDCClientRequestRepresentation
 import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.jwk
 import de.gematik.zeta.zetaguard.keycloak.commons.clientregistration.nonce
+import de.gematik.zeta.zetaguard.keycloak.commons.orElseUnknown
 import de.gematik.zeta.zetaguard.keycloak.commons.server.KeycloakError
 import de.gematik.zeta.zetaguard.keycloak.commons.server.clientIP
 import de.gematik.zeta.zetaguard.keycloak.commons.server.fromBase64
@@ -70,7 +71,7 @@ abstract class AbstractAttestationChecker(private val session: KeycloakSession, 
 
         ensure(retrievedNonce != null) {
           keycloakError("Invalid nonce value").also {
-            session.reportAuthenticationBypassAttack(cause = it, session.clientIP ?: "Unknown")
+            session.reportAuthenticationBypassAttack(cause = it, session.clientIP.orElseUnknown())
           }
         }
       }

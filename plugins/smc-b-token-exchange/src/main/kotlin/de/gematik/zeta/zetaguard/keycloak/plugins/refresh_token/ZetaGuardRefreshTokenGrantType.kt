@@ -35,14 +35,12 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.isSuccessStatus
 import de.gematik.zeta.zetaguard.keycloak.commons.server.logger
 import de.gematik.zeta.zetaguard.keycloak.commons.server.lookupHttpClient
 import de.gematik.zeta.zetaguard.keycloak.commons.server.permitMobileIssuance
-import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
-import de.gematik.zeta.zetaguard.keycloak.plugins.ZetaGuardTokenManager
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.model.ZetaGuardClientData
-import de.gematik.zeta.zetaguard.keycloak.plugins.mapToCorsException
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OPAConfig
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OpaGateEnforcer
 import de.gematik.zeta.zetaguard.keycloak.plugins.opa.OpaGateInput
+import de.gematik.zeta.zetaguard.keycloak.plugins.toCorsException
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.core.Response.Status.BAD_REQUEST
 import org.keycloak.OAuth2Constants
@@ -57,13 +55,6 @@ import org.keycloak.representations.RefreshToken
 import org.keycloak.services.CorsErrorResponseException
 
 class ZetaGuardRefreshTokenGrantType(private val opaConfig: OPAConfig = OPAConfig()) : RefreshTokenGrantType() {
-  override fun setContext(context: OAuth2GrantType.Context) {
-    super.setContext(context)
-    // Override value, in order to implement org.keycloak.protocol.oidc.mappers.OIDCRefreshTokenMapper feature
-    // and to use ZetaGuardRefreshToken
-    tokenManager = ZetaGuardTokenManager()
-  }
-
   override fun process(context: OAuth2GrantType.Context): Response {
     if (context.client.realm.name != ZETA_REALM) { // Short-circuit for clients like admin-cli@master realm
       return super.process(context)
@@ -87,7 +78,7 @@ class ZetaGuardRefreshTokenGrantType(private val opaConfig: OPAConfig = OPAConfi
     }
 
     val httpClient = session.lookupHttpClient(OPA_HTTP_CLIENT_ID)
-    val clientData = ZetaGuardDataService(DefaultEMCreator(session)).findClientData(client.clientId)
+    val clientData = ZetaGuardDataService(session).findClientData(client.clientId)
 
     if (clientData == null) {
       logger.warnf("No client data found for »%s«, session data not stored", client.clientId)
@@ -102,8 +93,8 @@ class ZetaGuardRefreshTokenGrantType(private val opaConfig: OPAConfig = OPAConfi
         respondOnAllow(userSession, replay, outcome, context, clientData)
       }
 
-      is OpaGateEnforcer.Outcome.Deny -> throw mapToCorsException(outcome.error, cors, event)
-      is OpaGateEnforcer.Outcome.Error -> throw mapToCorsException(outcome.error, cors, event)
+      is OpaGateEnforcer.Outcome.Deny -> throw outcome.error.toCorsException(cors, event)
+      is OpaGateEnforcer.Outcome.Error -> throw outcome.error.toCorsException(cors, event)
     }
   }
 

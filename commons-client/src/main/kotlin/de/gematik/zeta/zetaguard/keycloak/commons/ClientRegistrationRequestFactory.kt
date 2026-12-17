@@ -109,6 +109,11 @@ object ClientRegistrationRequestFactory {
     tokenEndpointAuthMethod = PRIVATE_KEY_JWT // "none" -> public client
     tokenEndpointAuthSigningAlg = ES256
 
+    // values defined in runtime/opa/opa-active/products
+    productVersion = "0.1.0"
+    // productId deliberately not set here, defaults should apply
+    platform = attestationType.toPlatform()
+
     // See https://gemspec.gematik.de/docs/gemSpec/gemSpec_ZETA/gemSpec_ZETA_V1.1.0/#A_27799
     this.grantTypes = grantTypes
     this.jwks = pki.jwks
@@ -199,4 +204,10 @@ object ClientRegistrationRequestFactory {
       64.toByte(), signCount,
       AttestedCredentialData(aaguid, credentialId, EC2COSEKey.create(leafPublicKey as ECPublicKey))
   )
+}
+
+private fun AttestationType.toPlatform(): Platform = when (this) {
+  AttestationType.ANDROID -> Platform.ANDROID
+  AttestationType.APPLE -> Platform.APPLE
+  else -> Platform.OTHER
 }

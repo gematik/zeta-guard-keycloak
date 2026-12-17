@@ -31,7 +31,6 @@ import de.gematik.zeta.zetaguard.keycloak.commons.server.UserRole
 import de.gematik.zeta.zetaguard.keycloak.commons.server.currentTime
 import de.gematik.zeta.zetaguard.keycloak.commons.server.toISO8601
 import de.gematik.zeta.zetaguard.keycloak.commons.server.toUserRole
-import de.gematik.zeta.zetaguard.keycloak.jpa.DefaultEMCreator
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardDataService
 import de.gematik.zeta.zetaguard.keycloak.plugins.clientregistration.ZetaGuardExpirationService
 import de.gematik.zeta.zetaguard.keycloak.plugins.toWritableUser
@@ -53,7 +52,7 @@ abstract class AbstractZetaGuardIdentityProvider(session: KeycloakSession, confi
   OIDCIdentityProvider(session, config) {
 
   override fun importNewUser(session: KeycloakSession, realm: RealmModel, userModel: UserModel, context: BrokeredIdentityContext) {
-    val dataService = ZetaGuardDataService(DefaultEMCreator(session))
+    val dataService = ZetaGuardDataService(session)
 
     dataService.createUserData(userModel.username)
     userModel.setAccessTime(ATTRIBUTE_USER_CREATED_AT)
@@ -70,7 +69,7 @@ abstract class AbstractZetaGuardIdentityProvider(session: KeycloakSession, confi
    * The maximum number of clients per user is limited: https://gemspec.gematik.de/docs/gemSpec/gemSpec_ZETA/latest/#A_25748
    */
   override fun updateBrokeredUser(session: KeycloakSession, realm: RealmModel, user: UserModel, context: BrokeredIdentityContext) {
-    val dataService = ZetaGuardDataService(DefaultEMCreator(session))
+    val dataService = ZetaGuardDataService(session)
     val userModel = user.toWritableUser()
     val clientId = session.context.client.clientId
     val userData = dataService.findUserData(userModel.username)

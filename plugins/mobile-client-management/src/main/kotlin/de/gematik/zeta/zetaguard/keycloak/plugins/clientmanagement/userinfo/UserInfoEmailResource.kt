@@ -28,10 +28,10 @@ import arrow.core.flatMap
 import arrow.core.raise.either
 import arrow.core.raise.ensure
 import arrow.core.raise.ensureNotNull
-import de.gematik.zeta.zetaguard.keycloak.commons.email.verifiedEmail
-import de.gematik.zeta.zetaguard.keycloak.commons.maskEmail
 import de.gematik.zeta.zetaguard.keycloak.commons.server.KeycloakError
 import de.gematik.zeta.zetaguard.keycloak.commons.server.toSpicyHash
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.maskEmail
+import de.gematik.zeta.zetaguard.keycloak.plugins.email.verifiedEmail
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam

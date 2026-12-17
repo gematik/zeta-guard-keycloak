@@ -21,6 +21,8 @@
  * For additional notes and disclaimer from gematik and in case of changes by gematik find details in the "Readme" file.
  * #L%
  */
+@file:Suppress("unused")
+
 package de.gematik.zeta.zetaguard.keycloak.commons.server
 
 import jakarta.ws.rs.core.Response
@@ -44,10 +46,14 @@ enum class ProblemCode(val value: String) {
   UNAUTHORIZED("unauthorized"),
   NOT_FOUND("notFound"),
   INTERNAL_ERROR("internal"),
+
   // OTP challenge of the e-mail change (identity/email/verify|resend)
   INVALID_OTP("invalid_otp"),
   NO_PENDING_CHALLENGE("noPendingChallenge"),
   UNSUPPORTED_VERIFY_TYPE("unsupportedVerifyType"),
+
+  // client rate limit exceeded (HTTP 429)
+  TOO_MANY_REQUESTS("tooManyRequests"),
 }
 
 /**
@@ -56,15 +62,19 @@ enum class ProblemCode(val value: String) {
  *
  * @see [https://github.com/gematik/zeta/blob/v2.0.0/src/openapi/zeta-guard-client-management.yaml#L1037]
  */
-fun problem(status: Response.Status, code: ProblemCode, title: String, detail: String? = null): Response =
-    Response.status(status)
-        .type(MediaTypes.PROBLEM_JSON)
-        .entity(
-            buildMap {
-              put("status", status.statusCode)
-              put("code", code.value)
-              put("title", title)
-              detail?.let { put("detail", it) }
-            }
-        )
-        .build()
+fun createRFC9457Response(
+    status: Response.Status,
+    code: ProblemCode,
+    title: String,
+    detail: String? = null,
+    responseHeaders: Map<String, String> = emptyMap()
+): Response = Response.status(status)
+    .type(MediaTypes.PROBLEM_JSON)
+    .entity(
+        buildMap {
+          put("status", status.statusCode)
+          put("code", code.value)
+          put("title", title)
+          detail?.let { put("detail", it) }
+        }
+    ).apply { responseHeaders.forEach { (name, value) -> header(name, value) } }.build()

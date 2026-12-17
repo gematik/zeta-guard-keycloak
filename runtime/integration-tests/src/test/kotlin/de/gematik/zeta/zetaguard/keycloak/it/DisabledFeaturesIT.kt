@@ -23,6 +23,7 @@
  */
 package de.gematik.zeta.zetaguard.keycloak.it
 
+import de.gematik.zeta.zetaguard.keycloak.commons.ADMIN_CLIENT
 import de.gematik.zeta.zetaguard.keycloak.commons.CLIENT_A_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.CLIENT_B_ID
 import de.gematik.zeta.zetaguard.keycloak.commons.CLIENT_B_SECRET
@@ -31,6 +32,7 @@ import de.gematik.zeta.zetaguard.keycloak.commons.SCOPE_CLIENT_B
 import de.gematik.zeta.zetaguard.keycloak.commons.server.ZETA_REALM
 import io.kotest.assertions.arrow.core.shouldBeLeft
 import io.kotest.assertions.arrow.core.shouldBeRight
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import org.apache.http.HttpStatus.SC_BAD_REQUEST
@@ -56,6 +58,7 @@ class DisabledFeaturesIT : ZetaGuardFunSpecIT() {
             "device-flow" to { post(uri("/realms/{realm-name}/device")) },
             "ciba" to { post(uri("/realms/{realm-name}/protocol/openid-connect/ext/ciba/auth")) },
             "authorization" to { get(uri("/realms/{realm-name}/.well-known/uma2-configuration")) },
+            "saml" to { post(uri("/realms/{realm-name}/protocol/saml")) },
         )
         .forEach { (feature, request) ->
           test("Endpoints of disabled feature '$feature' are not available") {
@@ -99,6 +102,15 @@ class DisabledFeaturesIT : ZetaGuardFunSpecIT() {
           .errorDescription shouldContain "Subject token type »$ACCESS_TOKEN_TYPE« is not supported"
 
       keycloakWebClient.logout(ZETA_REALM)
+    }
+
+    // Any client may trigger an enabled required action via kc_action, e.g. UPDATE_PASSWORD on a SekIDP identity
+    test("No required action is enabled") {
+      val enabledActions = keycloakWebClient.withKeycloak(clientId = ADMIN_CLIENT) {
+        realm(ZETA_REALM).flows().requiredActions.filter { it.isEnabled }.map { it.alias }
+      }
+
+      enabledActions.shouldBeEmpty()
     }
   }
 
